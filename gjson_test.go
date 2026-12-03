@@ -2337,43 +2337,6 @@ func TestKeysValuesModifier(t *testing.T) {
 	assert(t, Get(`[1,2,3]`, `@values`).String() == `[1,2,3]`)
 }
 
-func TestNaNInf(t *testing.T) {
-	json := `[+Inf,-Inf,Inf,iNF,-iNF,+iNF,NaN,nan,nAn,-0,+0]`
-	raws := []string{"+Inf", "-Inf", "Inf", "iNF", "-iNF", "+iNF", "NaN", "nan",
-		"nAn", "-0", "+0"}
-	nums := []float64{math.Inf(+1), math.Inf(-1), math.Inf(0), math.Inf(0),
-		math.Inf(-1), math.Inf(+1), math.NaN(), math.NaN(), math.NaN(),
-		math.Copysign(0, -1), 0}
-
-	assert(t, int(Get(json, `#`).Int()) == len(raws))
-	for i := range raws {
-		r := Get(json, fmt.Sprintf("%d", i))
-		assert(t, r.Raw == raws[i])
-		assert(t, r.Num == nums[i] || (math.IsNaN(r.Num) && math.IsNaN(nums[i])))
-		assert(t, r.Type == Number)
-	}
-
-	var i int
-	Parse(json).ForEach(func(_, r Result) bool {
-		assert(t, r.Raw == raws[i])
-		assert(t, r.Num == nums[i] || (math.IsNaN(r.Num) && math.IsNaN(nums[i])))
-		assert(t, r.Type == Number)
-		i++
-		return true
-	})
-
-	// Parse should also return valid numbers
-	assert(t, math.IsNaN(Parse("nan").Float()))
-	assert(t, math.IsNaN(Parse("NaN").Float()))
-	assert(t, math.IsNaN(Parse(" NaN").Float()))
-	assert(t, math.IsInf(Parse("+inf").Float(), +1))
-	assert(t, math.IsInf(Parse("-inf").Float(), -1))
-	assert(t, math.IsInf(Parse("+INF").Float(), +1))
-	assert(t, math.IsInf(Parse("-INF").Float(), -1))
-	assert(t, math.IsInf(Parse(" +INF").Float(), +1))
-	assert(t, math.IsInf(Parse(" -INF").Float(), -1))
-}
-
 func TestEmptyValueQuery(t *testing.T) {
 	// issue: https://github.com/tidwall/gjson/issues/246
 	assert(t, Get(
@@ -2393,8 +2356,6 @@ func TestParseIndex(t *testing.T) {
 	assert(t, Parse(` true`).Index == 1)
 	assert(t, Parse(` false`).Index == 1)
 	assert(t, Parse(` null`).Index == 1)
-	assert(t, Parse(` +inf`).Index == 1)
-	assert(t, Parse(` -inf`).Index == 1)
 }
 
 func TestRevSquash(t *testing.T) {
@@ -2480,8 +2441,8 @@ func TestStaticJSON(t *testing.T) {
 		`{name.last,"foo":!{"c":"d"},!"that"}`).Raw ==
 		`{"last":"Anderson","foo":{"c":"d"},"_":"that"}`)
 	assert(t, Get(json,
-		`[!true,!false,!null,!inf,!nan,!hello,{"name":!"andy",name.last},+inf,!["any","thing"]]`).Raw ==
-		`[true,false,null,inf,nan,{"name":"andy","last":"Anderson"},["any","thing"]]`,
+		`[!true,!false,!null,!hello,{"name":!"andy",name.last},+inf,!["any","thing"]]`).Raw ==
+		`[true,false,null,{"name":"andy","last":"Anderson"},["any","thing"]]`,
 	)
 }
 
@@ -2887,4 +2848,21 @@ func TestIssue407(t *testing.T) {
 	assert(t, Get(`[{ }, {"a":1}]`, `@join:{"preserve":true}`).Raw == `{"a":1}`)
 	assert(t, Get(`[{"a":1},{ }]`, `@join:{"preserve":true}`).Raw == `{"a":1}`)
 	assert(t, Get(`[  { }  ,  {"a":1}]`, `@join:{"preserve":true}`).Raw == `{"a":1}`)
+}
+
+func TestNaNInf(t *testing.T) {
+	// Parse should return valid numbers
+	assert(t, math.IsNaN(Parse(`"nan"`).Float()))
+	assert(t, math.IsNaN(Parse(`"NaN"`).Float()))
+	assert(t, math.IsInf(Parse(`"+inf"`).Float(), +1))
+	assert(t, math.IsInf(Parse(`"-inf"`).Float(), -1))
+	assert(t, math.IsInf(Parse(`"+INF"`).Float(), +1))
+	assert(t, math.IsInf(Parse(`"-INF"`).Float(), -1))
+
+	// invalid jsons that was allowed prior to 1.21
+	assert(t, Parse(`nan`).Type == Null)
+	assert(t, Parse(`NaN`).Type == Null)
+	assert(t, Parse(`+inf`).Type == Null)
+	assert(t, Parse(`+INF`).Type == Null)
+	assert(t, Parse(`-INF`).Type == Number) // quirk
 }
