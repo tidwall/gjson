@@ -2589,13 +2589,12 @@ func TestIndexAtSymbol(t *testing.T) {
 }
 
 func TestDeepModifierWithOptions(t *testing.T) {
-	rawJson := `{"x":[{"y":[{"z":{"b":1, "c": 2, "a": 3}}]}]}`
+	rawJson := `{"x":[{"y":[{"z":{"b":1, "c":   2, "a":3   }    }   ]}]}`
 	jsonPathExpr := `x.#.y.#.z.@pretty:{"sortKeys":true}`
 	results := GetManyBytes([]byte(rawJson), jsonPathExpr)
 	assert(t, len(results) == 1)
 	actual := results[0].Raw
-	expected := `[[{ "a": 3, "b": 1, "c": 2 }
-]]`
+	expected := `[[{"a": 3, "b": 1, "c": 2}` + "\n" + `]]`
 	if expected != actual {
 		t.Fatal(strconv.Quote(rawJson) + "\n\t" +
 			expected + "\n\t" +
