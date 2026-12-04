@@ -2244,6 +2244,9 @@ func Get(json, path string) Result {
 				parseArray(c, i, path)
 				break
 			}
+			if c.json[i] > ' ' {
+				return Result{}
+			}
 		}
 	}
 	if c.piped {

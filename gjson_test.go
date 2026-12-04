@@ -2865,3 +2865,14 @@ func TestNaNInf(t *testing.T) {
 	assert(t, Parse(`+INF`).Type == Null)
 	assert(t, Parse(`-INF`).Type == Number) // quirk
 }
+
+func TestIssue409(t *testing.T) {
+	assert(t, Get(`"[1,2,3]"`, "@this").Raw == `"[1,2,3]"`)
+	assert(t, Get(` "[1,2,3]" `, "@this").Raw == `"[1,2,3]"`)
+	assert(t, Get(` "[1,2,3]" `, "@this.1").Raw == "")
+	assert(t, Get(`"[1,2,3]"`, "1").Raw == "")
+	assert(t, Get(` "[1,2,3]" `, "1").Raw == "")
+	assert(t, Get(`"[1,2,3]"`, "#").Raw == "")
+	assert(t, Get(`"[[[["`, "0").Raw == "")
+	assert(t, Get(` "[[[[" `, "0").Raw == "")
+}
