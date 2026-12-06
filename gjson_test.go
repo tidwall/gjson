@@ -2876,3 +2876,32 @@ func TestIssue409(t *testing.T) {
 	assert(t, Get(`"[[[["`, "0").Raw == "")
 	assert(t, Get(` "[[[[" `, "0").Raw == "")
 }
+
+var example = `
+{
+	"name": {"first": "Tom", "last": "Anderson"},
+	"age":37,
+	"children": ["Sara","Alex","Jack"],
+	"fav.movie": "Deer Hunter",
+	"friends": [
+	  {"first": "Dale", "last": "Murphy", "age": 44, "nets": ["ig", "fb", "tw"]},
+	  {"first": "Roger", "last": "Craig", "age": 68, "nets": ["fb", "tw"]},
+	  {"first": "Jane", "last": "Murphy", "age": 47, "nets": ["ig", "tw"]}
+	]
+  }
+  `
+
+func TestIssueSJSON101(t *testing.T) {
+	var r Result
+	r = Get(`[]`, "#")
+	assert(t, r.Raw == "0" && r.Index == 0 && len(r.Indexes) == 0)
+	r = Get(`[[]]`, "#.#")
+	assert(t, r.Raw == "[0]" && r.Index == 0 && len(r.Indexes) == 0)
+	r = Get(`[  [  {  "a":  "A"  }]  ]`, "#.#.a")
+	assert(t, r.Raw == `[["A"]]` && r.Index == 0 && len(r.Indexes) == 0)
+	json := `{"a":[{"b":[{"c":1}]}]}`
+	r = Get(json, "a.#.b")
+	assert(t, r.Raw == `[[{"c":1}]]` && r.Index == 0 && len(r.Indexes) == 1 && r.Indexes[0] == 11)
+	r = Get(json, "a.#.b.#.c")
+	assert(t, r.Raw == `[[1]]` && r.Index == 0 && len(r.Indexes) == 0)
+}

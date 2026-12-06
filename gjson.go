@@ -1543,7 +1543,6 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 		c.pipe = rp.pipe
 		c.piped = true
 	}
-
 	procQuery := func(qval Result) bool {
 		if rp.query.all {
 			if len(multires) == 0 {
@@ -1750,8 +1749,9 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 							c.pipe = right
 							c.piped = true
 						}
-						var indexes = make([]int, 0, 64)
-						var jsons = make([]byte, 0, 64)
+						var indexes []int
+						var jsons []byte
+						var nested bool
 						jsons = append(jsons, '[')
 						for j, k := 0, 0; j < len(alog); j++ {
 							idx := alog[j]
@@ -1764,19 +1764,20 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 								break
 							}
 							if idx < len(c.json) && c.json[idx] != ']' {
-								_, res, ok := parseAny(c.json, idx, true)
+								_, r0, ok := parseAny(c.json, idx, true)
 								if ok {
-									res := res.Get(rp.alogkey)
-									if res.Exists() {
+									r1 := r0.Get(rp.alogkey)
+									if r1.Exists() {
 										if k > 0 {
 											jsons = append(jsons, ',')
 										}
-										raw := res.Raw
+										nested = nested || len(r1.Indexes) > 0
+										raw := r1.Raw
 										if len(raw) == 0 {
-											raw = res.String()
+											raw = r1.String()
 										}
 										jsons = append(jsons, []byte(raw)...)
-										indexes = append(indexes, res.Index)
+										indexes = append(indexes, r1.Index)
 										k++
 									}
 								}
@@ -1786,15 +1787,19 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 						c.value.Type = JSON
 						c.value.Raw = string(jsons)
 						c.value.Indexes = indexes
+						if nested || rp.alogkey == "#" {
+							c.value.Index = 0
+							c.value.Indexes = nil
+						}
 						return i + 1, true
 					}
 					if rp.alogok {
 						break
 					}
-
 					c.value.Type = Number
 					c.value.Num = float64(h - 1)
 					c.value.Raw = strconv.Itoa(h - 1)
+					c.value.Indexes = nil
 					c.calcd = true
 					return i + 1, true
 				}
