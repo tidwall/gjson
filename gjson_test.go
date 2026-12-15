@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -2904,4 +2905,22 @@ func TestIssueSJSON101(t *testing.T) {
 	assert(t, r.Raw == `[[{"c":1}]]` && r.Index == 0 && len(r.Indexes) == 1 && r.Indexes[0] == 11)
 	r = Get(json, "a.#.b.#.c")
 	assert(t, r.Raw == `[[1]]` && r.Index == 0 && len(r.Indexes) == 0)
+}
+
+func TestRawIter(t *testing.T) {
+	assert(t, slices.Equal(
+		slices.Collect(Parse(example).ValuesRaw()),
+		[]string{
+			`{"first": "Tom", "last": "Anderson"}`,
+			`37`,
+			`["Sara","Alex","Jack"]`,
+			`"Deer Hunter"`,
+			`[
+	  {"first": "Dale", "last": "Murphy", "age": 44, "nets": ["ig", "fb", "tw"]},
+	  {"first": "Roger", "last": "Craig", "age": 68, "nets": ["fb", "tw"]},
+	  {"first": "Jane", "last": "Murphy", "age": 47, "nets": ["ig", "tw"]}
+	]`,
+		},
+	))
+
 }

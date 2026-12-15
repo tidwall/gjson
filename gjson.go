@@ -326,7 +326,7 @@ func (t Result) ForEach(iterator func(key, value Result) bool) {
 			break
 		}
 		s := i
-		i, value, ok = parseAny(json, i, true)
+		i, value, ok = parseAny(json, i, true, false)
 		if !ok {
 			return
 		}
@@ -1764,7 +1764,7 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 								break
 							}
 							if idx < len(c.json) && c.json[idx] != ']' {
-								_, r0, ok := parseAny(c.json, idx, true)
+								_, r0, ok := parseAny(c.json, idx, true, false)
 								if ok {
 									r1 := r0.Get(rp.alogkey)
 									if r1.Exists() {
@@ -1914,7 +1914,7 @@ func ForEachLine(json string, iterator func(line Result) bool) {
 	var res Result
 	var i int
 	for {
-		i, res, _ = parseAny(json, i, true)
+		i, res, _ = parseAny(json, i, true, false)
 		if !res.Exists() {
 			break
 		}
@@ -2400,7 +2400,7 @@ func stringLessInsensitive(a, b string) bool {
 // parseAny parses the next value from a json string.
 // A Result is returned when the hit param is set.
 // The return values are (i int, res Result, ok bool)
-func parseAny(json string, i int, hit bool) (int, Result, bool) {
+func parseAny(json string, i int, hit, raw bool) (int, Result, bool) {
 	var res Result
 	var val string
 	for ; i < len(json); i++ {
@@ -2410,10 +2410,13 @@ func parseAny(json string, i int, hit bool) (int, Result, bool) {
 				res.Raw = val
 				res.Type = JSON
 			}
-			var tmp parseContext
-			tmp.value = res
-			fillIndex(json, &tmp)
-			return i, tmp.value, true
+			if !raw {
+				var tmp parseContext
+				tmp.value = res
+				fillIndex(json, &tmp)
+				res = tmp.value
+			}
+			return i, res, true
 		}
 		if json[i] <= ' ' {
 			continue
@@ -2430,10 +2433,12 @@ func parseAny(json string, i int, hit bool) (int, Result, bool) {
 			if hit {
 				res.Type = String
 				res.Raw = val
-				if vesc {
-					res.Str = unescape(val[1 : len(val)-1])
-				} else {
-					res.Str = val[1 : len(val)-1]
+				if !raw {
+					if vesc {
+						res.Str = unescape(val[1 : len(val)-1])
+					} else {
+						res.Str = val[1 : len(val)-1]
+					}
 				}
 			}
 			return i, res, true
@@ -2455,7 +2460,9 @@ func parseAny(json string, i int, hit bool) (int, Result, bool) {
 			if hit {
 				res.Raw = val
 				res.Type = Number
-				res.Num, _ = strconv.ParseFloat(val, 64)
+				if !raw {
+					res.Num, _ = strconv.ParseFloat(val, 64)
+				}
 			}
 			return i, res, true
 		}
@@ -3718,6 +3725,117 @@ func (t Result) Keys() iter.Seq[Result] {
 func (t Result) Values() iter.Seq[Result] {
 	return func(yield func(Result) bool) {
 		t.ForEach(func(_, value Result) bool {
+			return yield(value)
+		})
+	}
+}
+
+// ForEachRaw iterates through values.
+//
+// Works like ForEach but returns the raw JSON instead of Result types.
+//
+// If the result represents a non-existent value, then no values will be
+// iterated. If the result is an Object, the iterator will pass the key and
+// value of each item. If the result is an Array, the iterator will only pass
+// the value of each item. If the result is not a JSON array or object, the
+// iterator will pass back one value equal to the result.
+func (t Result) ForEachRaw(iter func(key, value string) bool) {
+	if !t.Exists() {
+		return
+	}
+	if t.Type != JSON {
+		iter("", t.Raw)
+		return
+	}
+	json := t.Raw
+	var obj bool
+	var i int
+	var key, value string
+	for ; i < len(json); i++ {
+		if json[i] == '{' {
+			i++
+			obj = true
+			break
+		} else if json[i] == '[' {
+			i++
+			break
+		}
+		if json[i] > ' ' {
+			return
+		}
+	}
+	var ok bool
+	var idx int
+	for ; i < len(json); i++ {
+		if obj {
+			if json[i] != '"' {
+				continue
+			}
+			s := i
+			i, _, _, ok = parseString(json, i+1)
+			if !ok {
+				return
+			}
+			key = json[s:i]
+		}
+		for ; i < len(json); i++ {
+			if json[i] <= ' ' || json[i] == ',' || json[i] == ':' {
+				continue
+			}
+			break
+		}
+		s := i
+		i, _, ok = parseAny(json, i, true, true)
+		if !ok {
+			return
+		}
+		value = json[s:i]
+		if !iter(key, value) {
+			return
+		}
+		idx++
+	}
+}
+
+// AllRaw iterates over a json result.
+//
+// This works identically to All, but returns raw JSON instead of Result types.
+//
+//	for key, value := range res.AllRaw() {
+//		fmt.Printf("%s %s\n", key, value)
+//	}
+func (t Result) AllRaw() iter.Seq2[string, string] {
+	return func(yield func(string, string) bool) {
+		t.ForEachRaw(yield)
+	}
+}
+
+// KeysRaw iterates over a json result.
+//
+// This works identically to Keys, but returns raw JSON instead of Result types.
+//
+//	for key := range res.KeysRaw() {
+//		fmt.Printf("%s\n", key)
+//	}
+func (t Result) KeysRaw() iter.Seq[string] {
+	return func(yield func(string) bool) {
+		t.ForEachRaw(func(key, _ string) bool {
+			return yield(key)
+		})
+	}
+}
+
+// ValuesRaw iterates over a json result.
+//
+// This works identically to values, but returns raw JSON instead of Result
+// types.
+//
+//	for value := range res.ValuesRaw() {
+//		fmt.Printf("%s\n", value)
+//	}
+func (t Result) ValuesRaw() iter.Seq[string] {
+	return func(yield func(string) bool) {
+		t.ForEachRaw(func(_, value string) bool {
 			return yield(value)
 		})
 	}
