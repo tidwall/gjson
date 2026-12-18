@@ -3732,7 +3732,8 @@ func (t Result) Values() iter.Seq[Result] {
 
 // ForEachRaw iterates through values.
 //
-// Works like ForEach but returns the raw JSON instead of Result types.
+// Works like ForEach but instead of returning Result types it returns the
+// decoded key and the value in its raw JSON format.
 //
 // If the result represents a non-existent value, then no values will be
 // iterated. If the result is an Object, the iterator will pass the key and
@@ -3766,17 +3767,21 @@ func (t Result) ForEachRaw(iter func(key, value string) bool) {
 	}
 	var ok bool
 	var idx int
+	var vesc bool
 	for ; i < len(json); i++ {
 		if obj {
 			if json[i] != '"' {
 				continue
 			}
-			s := i
-			i, _, _, ok = parseString(json, i+1)
+			i, key, vesc, ok = parseString(json, i+1)
 			if !ok {
 				return
 			}
-			key = json[s:i]
+			if vesc {
+				key = unescape(key[1 : len(key)-1])
+			} else {
+				key = key[1 : len(key)-1]
+			}
 		}
 		for ; i < len(json); i++ {
 			if json[i] <= ' ' || json[i] == ',' || json[i] == ':' {

@@ -2908,19 +2908,20 @@ func TestIssueSJSON101(t *testing.T) {
 }
 
 func TestRawIter(t *testing.T) {
+	const json = `
+	{
+		"name":   "Tom",
+		"age":  37,
+		"fav\nnumbers":    [91,   32,  15,   86]
+	}
+	`
 	assert(t, slices.Equal(
-		slices.Collect(Parse(example).ValuesRaw()),
-		[]string{
-			`{"first": "Tom", "last": "Anderson"}`,
-			`37`,
-			`["Sara","Alex","Jack"]`,
-			`"Deer Hunter"`,
-			`[
-	  {"first": "Dale", "last": "Murphy", "age": 44, "nets": ["ig", "fb", "tw"]},
-	  {"first": "Roger", "last": "Craig", "age": 68, "nets": ["fb", "tw"]},
-	  {"first": "Jane", "last": "Murphy", "age": 47, "nets": ["ig", "tw"]}
-	]`,
-		},
+		slices.Collect(Parse(json).ValuesRaw()),
+		[]string{`"Tom"`, `37`, `[91,   32,  15,   86]`},
+	))
+	assert(t, slices.Equal(
+		slices.Collect(Parse(json).KeysRaw()),
+		[]string{"name", "age", "fav\nnumbers"},
 	))
 
 }
