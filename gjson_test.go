@@ -2925,3 +2925,12 @@ func TestRawIter(t *testing.T) {
 	))
 	_ = slices.Collect(Parse(`[{"`).ValuesRaw())
 }
+
+func nested(n int) string {
+	return strings.Repeat("[", n) + "1" + strings.Repeat("]", n)
+}
+
+func TestDepthPretty(t *testing.T) {
+	assert(t, len(Get(nested(10000), "@pretty").Raw) != 0)
+	assert(t, len(Get(nested(10001), "@pretty").Raw) == 0)
+}
