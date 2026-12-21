@@ -2923,5 +2923,5 @@ func TestRawIter(t *testing.T) {
 		slices.Collect(Parse(json).KeysRaw()),
 		[]string{"name", "age", "fav\nnumbers"},
 	))
-
+	_ = slices.Collect(Parse(`[{"`).ValuesRaw())
 }

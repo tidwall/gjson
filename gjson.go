@@ -3751,7 +3751,8 @@ func (t Result) ForEachRaw(iter func(key, value string) bool) {
 	json := t.Raw
 	var obj bool
 	var i int
-	var key, value string
+	var key string
+	var value Result
 	for ; i < len(json); i++ {
 		if json[i] == '{' {
 			i++
@@ -3789,13 +3790,11 @@ func (t Result) ForEachRaw(iter func(key, value string) bool) {
 			}
 			break
 		}
-		s := i
-		i, _, ok = parseAny(json, i, true, true)
+		i, value, ok = parseAny(json, i, true, true)
 		if !ok {
 			return
 		}
-		value = json[s:i]
-		if !iter(key, value) {
+		if !iter(key, value.Raw) {
 			return
 		}
 		idx++
