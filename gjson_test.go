@@ -2934,3 +2934,26 @@ func TestDepthPretty(t *testing.T) {
 	assert(t, len(Get(nested(10000), "@pretty").Raw) != 0)
 	assert(t, len(Get(nested(10001), "@pretty").Raw) == 0)
 }
+
+func objLongKey(n int) string {
+	return `{"` + strings.Repeat("a", n) + `":"v"}`
+}
+
+func TestMatchComplexity(t *testing.T) {
+	testUnit := func(n int, dur time.Duration) {
+		q := "*a*b*a*a*a*a*a*a*a*a*b*a"
+		doc := objLongKey(n)
+		start := time.Now()
+		assert(t, Get(doc, q).Exists() == false)
+		elapsed := time.Since(start)
+		// println(n, dur.String(), elapsed.String())
+		assert(t, elapsed < dur)
+	}
+	testUnit(5, time.Second/1000)
+	testUnit(50, time.Second/1000)
+	testUnit(500, time.Second/100)
+	testUnit(5000, time.Second/100)
+	testUnit(50000, time.Second/10)
+	testUnit(500000, time.Second*1)
+	testUnit(5000000, time.Second*10)
+}
