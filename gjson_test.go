@@ -2963,3 +2963,8 @@ func TestIssue424(t *testing.T) {
 	assert(t, Get(`[{"id":0},{"id":"hello"}]`, `#(id=="hello")#`).Get("#").Int() == 1)
 	assert(t, Get(`[{"id":0},{"id":"hello"}]`, `#(id=="hello")#`).Get("0.id").String() == "hello")
 }
+
+func TestIssue423(t *testing.T) {
+	assert(t, Get(`{}`, `!"hello)world"`).Raw == `"hello)world"`)
+	assert(t, Get(`{}`, `!123|@tostr`).Raw == `"123"`)
+}

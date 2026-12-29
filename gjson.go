@@ -305,7 +305,7 @@ func (t Result) ForEach(iterator func(key, value Result) bool) {
 				continue
 			}
 			s := i
-			i, str, vesc, ok = parseString(json, i+1)
+			i, str, vesc, ok = parseString(json, i)
 			if !ok {
 				return
 			}
@@ -723,12 +723,14 @@ func (t Result) Value() any {
 
 func parseString(json string, i int) (int, string, bool, bool) {
 	var s = i
+	i++
 	for ; i < len(json); i++ {
 		if json[i] > '\\' {
 			continue
 		}
 		if json[i] == '"' {
-			return i + 1, json[s-1 : i+1], false, true
+			i++
+			return i, json[s:i], false, true
 		}
 		if json[i] == '\\' {
 			i++
@@ -750,13 +752,14 @@ func parseString(json string, i int) (int, string, bool, bool) {
 							continue
 						}
 					}
-					return i + 1, json[s-1 : i+1], true, true
+					i++
+					return i, json[s:i], true, true
 				}
 			}
 			break
 		}
 	}
-	return i, json[s-1:], false, false
+	return i, json[s:i], false, false
 }
 
 func parseNumber(json string, i int) (int, string) {
@@ -764,7 +767,7 @@ func parseNumber(json string, i int) (int, string) {
 	i++
 	for ; i < len(json); i++ {
 		if json[i] <= ' ' || json[i] == ',' || json[i] == ']' ||
-			json[i] == '}' {
+			json[i] == '}' || json[i] == '|' {
 			return i, json[s:i]
 		}
 	}
@@ -1302,7 +1305,6 @@ func parseObject(c *parseContext, i int, path string) (int, bool) {
 			default:
 				continue
 			case '"':
-				i++
 				i, val, vesc, ok = parseString(c.json, i)
 				if !ok {
 					return i, false
@@ -1610,7 +1612,6 @@ func parseArray(c *parseContext, i int, path string) (int, bool) {
 			default:
 				continue
 			case '"':
-				i++
 				i, val, vesc, ok = parseString(c.json, i)
 				if !ok {
 					return i, false
@@ -2418,7 +2419,6 @@ func parseAny(json string, i int, hit, raw bool) (int, Result, bool) {
 		}
 		switch json[i] {
 		case '"':
-			i++
 			var vesc bool
 			var ok bool
 			i, val, vesc, ok = parseString(json, i)
@@ -2855,9 +2855,14 @@ func execStatic(path string) (pathOut, res string, ok bool) {
 	name := path[1:]
 	if len(name) > 0 {
 		switch name[0] {
-		case '{', '[', '"', '+', '-', '0', '1', '2', '3', '4', '5', '6', '7',
-			'8', '9':
+		case '{', '[':
 			_, res = parseSquash(name, 0)
+		case '"':
+			_, res, _, _ = parseString(name, 0)
+		case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			_, res = parseNumber(name, 0)
+		}
+		if len(res) > 0 {
 			pathOut = name[len(res):]
 			return pathOut, res, true
 		}
@@ -3769,7 +3774,7 @@ func (t Result) ForEachRaw(iter func(key, value string) bool) {
 			if json[i] != '"' {
 				continue
 			}
-			i, key, vesc, ok = parseString(json, i+1)
+			i, key, vesc, ok = parseString(json, i)
 			if !ok {
 				return
 			}
