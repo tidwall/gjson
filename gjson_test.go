@@ -2957,3 +2957,9 @@ func TestMatchComplexity(t *testing.T) {
 	testUnit(500000, time.Second*1)
 	testUnit(5000000, time.Second*10)
 }
+
+func TestIssue424(t *testing.T) {
+	assert(t, Get(`[{"id":0},{"id":"hello"}]`, `#(id=="hello")`).Get("id").String() == "hello")
+	assert(t, Get(`[{"id":0},{"id":"hello"}]`, `#(id=="hello")#`).Get("#").Int() == 1)
+	assert(t, Get(`[{"id":0},{"id":"hello"}]`, `#(id=="hello")#`).Get("0.id").String() == "hello")
+}

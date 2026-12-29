@@ -1474,7 +1474,10 @@ func queryMatches(rp *arrayPathResult, value Result) bool {
 			return !match.Match(value.Str, rpv)
 		}
 	case Number:
-		rpvn, _ := strconv.ParseFloat(rpv, 64)
+		rpvn, err := strconv.ParseFloat(rpv, 64)
+		if err != nil {
+			return false
+		}
 		switch rp.query.op {
 		case "=":
 			return value.Num == rpvn
