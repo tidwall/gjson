@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -18,6 +20,51 @@ import (
 
 	"github.com/tidwall/pretty"
 )
+
+// Tiny C-like assert with mini stack.
+func assert(cond bool) {
+	if !cond {
+		_, path, ln, _ := runtime.Caller(1)
+		data, _ := os.ReadFile(path)
+		buf := make([]byte, 1024*64)
+		var stack []string
+		var lfn string
+		var mst int
+		for i, line := range strings.Split(string(buf[:runtime.Stack(buf,
+			false)]), "\n") {
+			if i <= 2 || strings.Contains(line, "testing.") || line == "" ||
+				line[0] > ' ' {
+				if line != "" && line[0] > ' ' {
+					p := strings.Split(strings.Split(line, "(")[0], ".")
+					lfn = p[len(p)-1]
+				}
+				continue
+			}
+			line = strings.TrimSpace(line)
+			if s, err := filepath.Rel(filepath.Dir(path), line); err == nil {
+				line = s
+			}
+			line = strings.Split(line, " +0x")[0]
+			mst = max(len(line), mst)
+			stack = append(stack, line+"\t"+lfn)
+		}
+		for i := 0; i < len(stack); i++ {
+			parts := strings.Split(stack[i], "\t")
+			parts0 := strings.Split(parts[0], ":")
+			if i == 0 {
+				code := "(" + strings.SplitN(strings.TrimSpace(strings.Split(
+					string(data), "\n")[ln-1]), "(", 2)[1]
+				fmt.Fprintf(os.Stderr, "Assertion failed: %s,", code)
+			} else {
+				fmt.Fprintf(os.Stderr, "...")
+			}
+			fmt.Fprintf(os.Stderr, " function %s, file %s, line %s.\n",
+				parts[1], parts0[0], parts0[1],
+			)
+		}
+		os.Exit(6)
+	}
+}
 
 // TestRandomData is a fuzzing test that throws random data at the Parse
 // function looking for panics.
@@ -163,28 +210,28 @@ func TestPath(t *testing.T) {
 	obj := Parse(json)
 	obj.ForEach(func(key, val Result) bool {
 		kp := key.Path(json)
-		assert(t, kp == "")
+		assert(kp == "")
 		vp := val.Path(json)
 		if vp == "name" {
 			// there are two "name" keys
 			return true
 		}
 		val2 := obj.Get(vp)
-		assert(t, val2.Raw == val.Raw)
+		assert(val2.Raw == val.Raw)
 		return true
 	})
 	arr := obj.Get("loggy.programmers")
 	arr.ForEach(func(_, val Result) bool {
 		vp := val.Path(json)
 		val2 := Get(json, vp)
-		assert(t, val2.Raw == val.Raw)
+		assert(val2.Raw == val.Raw)
 		return true
 	})
 	get := func(path string) {
 		r1 := Get(json, path)
 		path2 := r1.Path(json)
 		r2 := Get(json, path2)
-		assert(t, r1.Raw == r2.Raw)
+		assert(r1.Raw == r2.Raw)
 	}
 	get("age")
 	get("name")
@@ -205,15 +252,15 @@ func TestPath(t *testing.T) {
 }
 
 func TestTimeResult(t *testing.T) {
-	assert(t, Get(basicJSON, "created").String() ==
+	assert(Get(basicJSON, "created").String() ==
 		Get(basicJSON, "created").Time().Format(time.RFC3339Nano))
 }
 
 func TestParseAny(t *testing.T) {
-	assert(t, Parse("100").Float() == 100)
-	assert(t, Parse("true").Bool())
-	assert(t, Parse("false").Bool() == false)
-	assert(t, Parse("yikes").Exists() == false)
+	assert(Parse("100").Float() == 100)
+	assert(Parse("true").Bool())
+	assert(Parse("false").Bool() == false)
+	assert(Parse("yikes").Exists() == false)
 }
 
 func TestManyVariousPathCounts(t *testing.T) {
@@ -252,7 +299,7 @@ func TestManyRecursion(t *testing.T) {
 		json += `}`
 	}
 	path = path[1:]
-	assert(t, GetMany(json, path)[0].String() == "b")
+	assert(GetMany(json, path)[0].String() == "b")
 }
 func TestByteSafety(t *testing.T) {
 	jsonb := []byte(`{"name":"Janet","age":38}`)
@@ -290,33 +337,33 @@ func TestBasic(t *testing.T) {
 
 func TestIsArrayIsObject(t *testing.T) {
 	mtok := get(basicJSON, "loggy")
-	assert(t, mtok.IsObject())
-	assert(t, !mtok.IsArray())
+	assert(mtok.IsObject())
+	assert(!mtok.IsArray())
 
 	mtok = get(basicJSON, "loggy.programmers")
-	assert(t, !mtok.IsObject())
-	assert(t, mtok.IsArray())
+	assert(!mtok.IsObject())
+	assert(mtok.IsArray())
 
 	mtok = get(basicJSON, `loggy.programmers.#[tag="good"]#.firstName`)
-	assert(t, mtok.IsArray())
+	assert(mtok.IsArray())
 
 	mtok = get(basicJSON, `loggy.programmers.0.firstName`)
-	assert(t, !mtok.IsObject())
-	assert(t, !mtok.IsArray())
+	assert(!mtok.IsObject())
+	assert(!mtok.IsArray())
 }
 
 func TestPlus53BitInts(t *testing.T) {
 	json := `{"IdentityData":{"GameInstanceId":634866135153775564}}`
 	value := Get(json, "IdentityData.GameInstanceId")
-	assert(t, value.Uint() == 634866135153775564)
-	assert(t, value.Int() == 634866135153775564)
-	assert(t, value.Float() == 634866135153775616)
+	assert(value.Uint() == 634866135153775564)
+	assert(value.Int() == 634866135153775564)
+	assert(value.Float() == 634866135153775616)
 
 	json = `{"IdentityData":{"GameInstanceId":634866135153775564.88172}}`
 	value = Get(json, "IdentityData.GameInstanceId")
-	assert(t, value.Uint() == 634866135153775616)
-	assert(t, value.Int() == 634866135153775616)
-	assert(t, value.Float() == 634866135153775616.88172)
+	assert(value.Uint() == 634866135153775616)
+	assert(value.Int() == 634866135153775616)
+	assert(value.Float() == 634866135153775616.88172)
 
 	json = `{
 		"min_uint64": 0,
@@ -333,20 +380,20 @@ func TestPlus53BitInts(t *testing.T) {
 		"overflow_int53": 2251799813685248
 	}`
 
-	assert(t, Get(json, "min_uint53").Uint() == 0)
-	assert(t, Get(json, "max_uint53").Uint() == 4503599627370495)
-	assert(t, Get(json, "overflow_uint53").Int() == 4503599627370496)
-	assert(t, Get(json, "min_int53").Int() == -2251799813685248)
-	assert(t, Get(json, "max_int53").Int() == 2251799813685247)
-	assert(t, Get(json, "overflow_int53").Int() == 2251799813685248)
-	assert(t, Get(json, "min_uint64").Uint() == 0)
-	assert(t, Get(json, "max_uint64").Uint() == 18446744073709551615)
-	assert(t, Get(json, "overflow_uint64").Int() == math.MaxInt64)
-	assert(t, Get(json, "overflow_uint64").Uint() == math.MaxUint64)
-	assert(t, Get(json, "min_int64").Int() == -9223372036854775808)
-	assert(t, Get(json, "max_int64").Int() == 9223372036854775807)
-	assert(t, Get(json, "overflow_int64").Uint() == 9223372036854775808)
-	assert(t, Get(json, "overflow_int64").Int() == math.MaxInt64)
+	assert(Get(json, "min_uint53").Uint() == 0)
+	assert(Get(json, "max_uint53").Uint() == 4503599627370495)
+	assert(Get(json, "overflow_uint53").Int() == 4503599627370496)
+	assert(Get(json, "min_int53").Int() == -2251799813685248)
+	assert(Get(json, "max_int53").Int() == 2251799813685247)
+	assert(Get(json, "overflow_int53").Int() == 2251799813685248)
+	assert(Get(json, "min_uint64").Uint() == 0)
+	assert(Get(json, "max_uint64").Uint() == 18446744073709551615)
+	assert(Get(json, "overflow_uint64").Int() == math.MaxInt64)
+	assert(Get(json, "overflow_uint64").Uint() == math.MaxUint64)
+	assert(Get(json, "min_int64").Int() == -9223372036854775808)
+	assert(Get(json, "max_int64").Int() == 9223372036854775807)
+	assert(Get(json, "overflow_int64").Uint() == 9223372036854775808)
+	assert(Get(json, "overflow_int64").Int() == math.MaxInt64)
 }
 func TestIssue38(t *testing.T) {
 	// These should not fail, even though the unicode is invalid.
@@ -360,54 +407,54 @@ func TestIssue38(t *testing.T) {
 	Get(`["S3O PEDRO DO BUTI\udf93\u1345asd"]`, "0")
 }
 func TestTypes(t *testing.T) {
-	assert(t, (Result{Type: String}).Type.String() == "String")
-	assert(t, (Result{Type: Number}).Type.String() == "Number")
-	assert(t, (Result{Type: Null}).Type.String() == "Null")
-	assert(t, (Result{Type: False}).Type.String() == "False")
-	assert(t, (Result{Type: True}).Type.String() == "True")
-	assert(t, (Result{Type: JSON}).Type.String() == "JSON")
-	assert(t, (Result{Type: 100}).Type.String() == "")
+	assert((Result{Type: String}).Type.String() == "String")
+	assert((Result{Type: Number}).Type.String() == "Number")
+	assert((Result{Type: Null}).Type.String() == "Null")
+	assert((Result{Type: False}).Type.String() == "False")
+	assert((Result{Type: True}).Type.String() == "True")
+	assert((Result{Type: JSON}).Type.String() == "JSON")
+	assert((Result{Type: 100}).Type.String() == "")
 	// bool
-	assert(t, (Result{Type: True}).Bool() == true)
-	assert(t, (Result{Type: False}).Bool() == false)
-	assert(t, (Result{Type: Number, Num: 1}).Bool() == true)
-	assert(t, (Result{Type: Number, Num: 0}).Bool() == false)
-	assert(t, (Result{Type: String, Str: "1"}).Bool() == true)
-	assert(t, (Result{Type: String, Str: "T"}).Bool() == true)
-	assert(t, (Result{Type: String, Str: "t"}).Bool() == true)
-	assert(t, (Result{Type: String, Str: "true"}).Bool() == true)
-	assert(t, (Result{Type: String, Str: "True"}).Bool() == true)
-	assert(t, (Result{Type: String, Str: "TRUE"}).Bool() == true)
-	assert(t, (Result{Type: String, Str: "tRuE"}).Bool() == true)
-	assert(t, (Result{Type: String, Str: "0"}).Bool() == false)
-	assert(t, (Result{Type: String, Str: "f"}).Bool() == false)
-	assert(t, (Result{Type: String, Str: "F"}).Bool() == false)
-	assert(t, (Result{Type: String, Str: "false"}).Bool() == false)
-	assert(t, (Result{Type: String, Str: "False"}).Bool() == false)
-	assert(t, (Result{Type: String, Str: "FALSE"}).Bool() == false)
-	assert(t, (Result{Type: String, Str: "fAlSe"}).Bool() == false)
-	assert(t, (Result{Type: String, Str: "random"}).Bool() == false)
+	assert((Result{Type: True}).Bool() == true)
+	assert((Result{Type: False}).Bool() == false)
+	assert((Result{Type: Number, Num: 1}).Bool() == true)
+	assert((Result{Type: Number, Num: 0}).Bool() == false)
+	assert((Result{Type: String, Str: "1"}).Bool() == true)
+	assert((Result{Type: String, Str: "T"}).Bool() == true)
+	assert((Result{Type: String, Str: "t"}).Bool() == true)
+	assert((Result{Type: String, Str: "true"}).Bool() == true)
+	assert((Result{Type: String, Str: "True"}).Bool() == true)
+	assert((Result{Type: String, Str: "TRUE"}).Bool() == true)
+	assert((Result{Type: String, Str: "tRuE"}).Bool() == true)
+	assert((Result{Type: String, Str: "0"}).Bool() == false)
+	assert((Result{Type: String, Str: "f"}).Bool() == false)
+	assert((Result{Type: String, Str: "F"}).Bool() == false)
+	assert((Result{Type: String, Str: "false"}).Bool() == false)
+	assert((Result{Type: String, Str: "False"}).Bool() == false)
+	assert((Result{Type: String, Str: "FALSE"}).Bool() == false)
+	assert((Result{Type: String, Str: "fAlSe"}).Bool() == false)
+	assert((Result{Type: String, Str: "random"}).Bool() == false)
 
 	// int
-	assert(t, (Result{Type: String, Str: "1"}).Int() == 1)
-	assert(t, (Result{Type: True}).Int() == 1)
-	assert(t, (Result{Type: False}).Int() == 0)
-	assert(t, (Result{Type: Number, Num: 1}).Int() == 1)
+	assert((Result{Type: String, Str: "1"}).Int() == 1)
+	assert((Result{Type: True}).Int() == 1)
+	assert((Result{Type: False}).Int() == 0)
+	assert((Result{Type: Number, Num: 1}).Int() == 1)
 	// uint
-	assert(t, (Result{Type: String, Str: "1"}).Uint() == 1)
-	assert(t, (Result{Type: True}).Uint() == 1)
-	assert(t, (Result{Type: False}).Uint() == 0)
-	assert(t, (Result{Type: Number, Num: 1}).Uint() == 1)
+	assert((Result{Type: String, Str: "1"}).Uint() == 1)
+	assert((Result{Type: True}).Uint() == 1)
+	assert((Result{Type: False}).Uint() == 0)
+	assert((Result{Type: Number, Num: 1}).Uint() == 1)
 	// float
-	assert(t, (Result{Type: String, Str: "1"}).Float() == 1)
-	assert(t, (Result{Type: True}).Float() == 1)
-	assert(t, (Result{Type: False}).Float() == 0)
-	assert(t, (Result{Type: Number, Num: 1}).Float() == 1)
+	assert((Result{Type: String, Str: "1"}).Float() == 1)
+	assert((Result{Type: True}).Float() == 1)
+	assert((Result{Type: False}).Float() == 0)
+	assert((Result{Type: Number, Num: 1}).Float() == 1)
 }
 func TestForEach(t *testing.T) {
 	Result{}.ForEach(nil)
 	Result{Type: String, Str: "Hello"}.ForEach(func(_, value Result) bool {
-		assert(t, value.String() == "Hello")
+		assert(value.String() == "Hello")
 		return false
 	})
 	Result{Type: JSON, Raw: "*invalid*"}.ForEach(nil)
@@ -419,25 +466,25 @@ func TestForEach(t *testing.T) {
 		count++
 		return true
 	})
-	assert(t, count == 3)
+	assert(count == 3)
 	ParseBytes([]byte(`{"bad`)).ForEach(nil)
 	ParseBytes([]byte(`{"ok":"bad`)).ForEach(nil)
 }
 func TestMap(t *testing.T) {
-	assert(t, len(ParseBytes([]byte(`"asdf"`)).Map()) == 0)
-	assert(t, ParseBytes([]byte(`{"asdf":"ghjk"`)).Map()["asdf"].String() ==
+	assert(len(ParseBytes([]byte(`"asdf"`)).Map()) == 0)
+	assert(ParseBytes([]byte(`{"asdf":"ghjk"`)).Map()["asdf"].String() ==
 		"ghjk")
-	assert(t, len(Result{Type: JSON, Raw: "**invalid**"}.Map()) == 0)
-	assert(t, Result{Type: JSON, Raw: "**invalid**"}.Value() == nil)
-	assert(t, Result{Type: JSON, Raw: "{"}.Map() != nil)
+	assert(len(Result{Type: JSON, Raw: "**invalid**"}.Map()) == 0)
+	assert(Result{Type: JSON, Raw: "**invalid**"}.Value() == nil)
+	assert(Result{Type: JSON, Raw: "{"}.Map() != nil)
 }
 func TestBasic1(t *testing.T) {
 	mtok := get(basicJSON, `loggy.programmers`)
 	var count int
 	mtok.ForEach(func(key, value Result) bool {
-		assert(t, key.Exists())
-		assert(t, key.String() == fmt.Sprint(count))
-		assert(t, key.Int() == int64(count))
+		assert(key.Exists())
+		assert(key.String() == fmt.Sprint(count))
+		assert(key.Int() == int64(count))
 		count++
 		if count == 3 {
 			return false
@@ -659,57 +706,52 @@ func TestUnescape(t *testing.T) {
 	unescape(string([]byte{'\\', '\\', 0}))
 	unescape(string([]byte{'\\', '/', '\\', 'b', '\\', 'f'}))
 }
-func assert(_ testing.TB, cond bool) {
-	if !cond {
-		panic("assert failed")
-	}
-}
 func TestLess(t *testing.T) {
-	assert(t, !Result{Type: Null}.Less(Result{Type: Null}, true))
-	assert(t, Result{Type: Null}.Less(Result{Type: False}, true))
-	assert(t, Result{Type: Null}.Less(Result{Type: True}, true))
-	assert(t, Result{Type: Null}.Less(Result{Type: JSON}, true))
-	assert(t, Result{Type: Null}.Less(Result{Type: Number}, true))
-	assert(t, Result{Type: Null}.Less(Result{Type: String}, true))
-	assert(t, !Result{Type: False}.Less(Result{Type: Null}, true))
-	assert(t, Result{Type: False}.Less(Result{Type: True}, true))
-	assert(t, Result{Type: String, Str: "abc"}.Less(Result{Type: String,
+	assert(!Result{Type: Null}.Less(Result{Type: Null}, true))
+	assert(Result{Type: Null}.Less(Result{Type: False}, true))
+	assert(Result{Type: Null}.Less(Result{Type: True}, true))
+	assert(Result{Type: Null}.Less(Result{Type: JSON}, true))
+	assert(Result{Type: Null}.Less(Result{Type: Number}, true))
+	assert(Result{Type: Null}.Less(Result{Type: String}, true))
+	assert(!Result{Type: False}.Less(Result{Type: Null}, true))
+	assert(Result{Type: False}.Less(Result{Type: True}, true))
+	assert(Result{Type: String, Str: "abc"}.Less(Result{Type: String,
 		Str: "bcd"}, true))
-	assert(t, Result{Type: String, Str: "ABC"}.Less(Result{Type: String,
+	assert(Result{Type: String, Str: "ABC"}.Less(Result{Type: String,
 		Str: "abc"}, true))
-	assert(t, !Result{Type: String, Str: "ABC"}.Less(Result{Type: String,
+	assert(!Result{Type: String, Str: "ABC"}.Less(Result{Type: String,
 		Str: "abc"}, false))
-	assert(t, Result{Type: Number, Num: 123}.Less(Result{Type: Number,
+	assert(Result{Type: Number, Num: 123}.Less(Result{Type: Number,
 		Num: 456}, true))
-	assert(t, !Result{Type: Number, Num: 456}.Less(Result{Type: Number,
+	assert(!Result{Type: Number, Num: 456}.Less(Result{Type: Number,
 		Num: 123}, true))
-	assert(t, !Result{Type: Number, Num: 456}.Less(Result{Type: Number,
+	assert(!Result{Type: Number, Num: 456}.Less(Result{Type: Number,
 		Num: 456}, true))
-	assert(t, stringLessInsensitive("abcde", "BBCDE"))
-	assert(t, stringLessInsensitive("abcde", "bBCDE"))
-	assert(t, stringLessInsensitive("Abcde", "BBCDE"))
-	assert(t, stringLessInsensitive("Abcde", "bBCDE"))
-	assert(t, !stringLessInsensitive("bbcde", "aBCDE"))
-	assert(t, !stringLessInsensitive("bbcde", "ABCDE"))
-	assert(t, !stringLessInsensitive("Bbcde", "aBCDE"))
-	assert(t, !stringLessInsensitive("Bbcde", "ABCDE"))
-	assert(t, !stringLessInsensitive("abcde", "ABCDE"))
-	assert(t, !stringLessInsensitive("Abcde", "ABCDE"))
-	assert(t, !stringLessInsensitive("abcde", "ABCDE"))
-	assert(t, !stringLessInsensitive("ABCDE", "ABCDE"))
-	assert(t, !stringLessInsensitive("abcde", "abcde"))
-	assert(t, !stringLessInsensitive("123abcde", "123Abcde"))
-	assert(t, !stringLessInsensitive("123Abcde", "123Abcde"))
-	assert(t, !stringLessInsensitive("123Abcde", "123abcde"))
-	assert(t, !stringLessInsensitive("123abcde", "123abcde"))
-	assert(t, !stringLessInsensitive("124abcde", "123abcde"))
-	assert(t, !stringLessInsensitive("124Abcde", "123Abcde"))
-	assert(t, !stringLessInsensitive("124Abcde", "123abcde"))
-	assert(t, !stringLessInsensitive("124abcde", "123abcde"))
-	assert(t, stringLessInsensitive("124abcde", "125abcde"))
-	assert(t, stringLessInsensitive("124Abcde", "125Abcde"))
-	assert(t, stringLessInsensitive("124Abcde", "125abcde"))
-	assert(t, stringLessInsensitive("124abcde", "125abcde"))
+	assert(stringLessInsensitive("abcde", "BBCDE"))
+	assert(stringLessInsensitive("abcde", "bBCDE"))
+	assert(stringLessInsensitive("Abcde", "BBCDE"))
+	assert(stringLessInsensitive("Abcde", "bBCDE"))
+	assert(!stringLessInsensitive("bbcde", "aBCDE"))
+	assert(!stringLessInsensitive("bbcde", "ABCDE"))
+	assert(!stringLessInsensitive("Bbcde", "aBCDE"))
+	assert(!stringLessInsensitive("Bbcde", "ABCDE"))
+	assert(!stringLessInsensitive("abcde", "ABCDE"))
+	assert(!stringLessInsensitive("Abcde", "ABCDE"))
+	assert(!stringLessInsensitive("abcde", "ABCDE"))
+	assert(!stringLessInsensitive("ABCDE", "ABCDE"))
+	assert(!stringLessInsensitive("abcde", "abcde"))
+	assert(!stringLessInsensitive("123abcde", "123Abcde"))
+	assert(!stringLessInsensitive("123Abcde", "123Abcde"))
+	assert(!stringLessInsensitive("123Abcde", "123abcde"))
+	assert(!stringLessInsensitive("123abcde", "123abcde"))
+	assert(!stringLessInsensitive("124abcde", "123abcde"))
+	assert(!stringLessInsensitive("124Abcde", "123Abcde"))
+	assert(!stringLessInsensitive("124Abcde", "123abcde"))
+	assert(!stringLessInsensitive("124abcde", "123abcde"))
+	assert(stringLessInsensitive("124abcde", "125abcde"))
+	assert(stringLessInsensitive("124Abcde", "125Abcde"))
+	assert(stringLessInsensitive("124Abcde", "125abcde"))
+	assert(stringLessInsensitive("124abcde", "125abcde"))
 }
 
 func TestIssue6(t *testing.T) {
@@ -1671,39 +1713,39 @@ func TestQueries(t *testing.T) {
 	  }`
 
 	// numbers
-	assert(t, Get(json, "i*.f*.#[extra.0<11].first").Exists())
-	assert(t, Get(json, "i*.f*.#[extra.0<=11].first").Exists())
-	assert(t, !Get(json, "i*.f*.#[extra.0<10].first").Exists())
-	assert(t, Get(json, "i*.f*.#[extra.0<=10].first").Exists())
-	assert(t, Get(json, "i*.f*.#[extra.0=10].first").Exists())
-	assert(t, !Get(json, "i*.f*.#[extra.0=11].first").Exists())
-	assert(t, Get(json, "i*.f*.#[extra.0!=10].first").String() == "Roger")
-	assert(t, Get(json, "i*.f*.#[extra.0>10].first").String() == "Roger")
-	assert(t, Get(json, "i*.f*.#[extra.0>=10].first").String() == "Dale")
+	assert(Get(json, "i*.f*.#[extra.0<11].first").Exists())
+	assert(Get(json, "i*.f*.#[extra.0<=11].first").Exists())
+	assert(!Get(json, "i*.f*.#[extra.0<10].first").Exists())
+	assert(Get(json, "i*.f*.#[extra.0<=10].first").Exists())
+	assert(Get(json, "i*.f*.#[extra.0=10].first").Exists())
+	assert(!Get(json, "i*.f*.#[extra.0=11].first").Exists())
+	assert(Get(json, "i*.f*.#[extra.0!=10].first").String() == "Roger")
+	assert(Get(json, "i*.f*.#[extra.0>10].first").String() == "Roger")
+	assert(Get(json, "i*.f*.#[extra.0>=10].first").String() == "Dale")
 
 	// strings
-	assert(t, Get(json, `i*.f*.#[extra.0<"11"].first`).Exists())
-	assert(t, Get(json, `i*.f*.#[first>"Dale"].last`).String() == "Craig")
-	assert(t, Get(json, `i*.f*.#[first>="Dale"].last`).String() == "Murphy")
-	assert(t, Get(json, `i*.f*.#[first="Dale"].last`).String() == "Murphy")
-	assert(t, Get(json, `i*.f*.#[first!="Dale"].last`).String() == "Craig")
-	assert(t, !Get(json, `i*.f*.#[first<"Dale"].last`).Exists())
-	assert(t, Get(json, `i*.f*.#[first<="Dale"].last`).Exists())
-	assert(t, Get(json, `i*.f*.#[first%"Da*"].last`).Exists())
-	assert(t, Get(json, `i*.f*.#[first%"Dale"].last`).Exists())
-	assert(t, Get(json, `i*.f*.#[first%"*a*"]#|#`).String() == "1")
-	assert(t, Get(json, `i*.f*.#[first%"*e*"]#|#`).String() == "2")
-	assert(t, Get(json, `i*.f*.#[first!%"*e*"]#|#`).String() == "0")
+	assert(Get(json, `i*.f*.#[extra.0<"11"].first`).Exists())
+	assert(Get(json, `i*.f*.#[first>"Dale"].last`).String() == "Craig")
+	assert(Get(json, `i*.f*.#[first>="Dale"].last`).String() == "Murphy")
+	assert(Get(json, `i*.f*.#[first="Dale"].last`).String() == "Murphy")
+	assert(Get(json, `i*.f*.#[first!="Dale"].last`).String() == "Craig")
+	assert(!Get(json, `i*.f*.#[first<"Dale"].last`).Exists())
+	assert(Get(json, `i*.f*.#[first<="Dale"].last`).Exists())
+	assert(Get(json, `i*.f*.#[first%"Da*"].last`).Exists())
+	assert(Get(json, `i*.f*.#[first%"Dale"].last`).Exists())
+	assert(Get(json, `i*.f*.#[first%"*a*"]#|#`).String() == "1")
+	assert(Get(json, `i*.f*.#[first%"*e*"]#|#`).String() == "2")
+	assert(Get(json, `i*.f*.#[first!%"*e*"]#|#`).String() == "0")
 
 	// trues
-	assert(t, Get(json, `i*.f*.#[cust1=true].first`).String() == "Dale")
-	assert(t, Get(json, `i*.f*.#[cust2=false].first`).String() == "Roger")
-	assert(t, Get(json, `i*.f*.#[cust1!=false].first`).String() == "Dale")
-	assert(t, Get(json, `i*.f*.#[cust2!=true].first`).String() == "Roger")
-	assert(t, !Get(json, `i*.f*.#[cust1>true].first`).Exists())
-	assert(t, Get(json, `i*.f*.#[cust1>=true].first`).Exists())
-	assert(t, !Get(json, `i*.f*.#[cust2<false].first`).Exists())
-	assert(t, Get(json, `i*.f*.#[cust2<=false].first`).Exists())
+	assert(Get(json, `i*.f*.#[cust1=true].first`).String() == "Dale")
+	assert(Get(json, `i*.f*.#[cust2=false].first`).String() == "Roger")
+	assert(Get(json, `i*.f*.#[cust1!=false].first`).String() == "Dale")
+	assert(Get(json, `i*.f*.#[cust2!=true].first`).String() == "Roger")
+	assert(!Get(json, `i*.f*.#[cust1>true].first`).Exists())
+	assert(Get(json, `i*.f*.#[cust1>=true].first`).Exists())
+	assert(!Get(json, `i*.f*.#[cust2<false].first`).Exists())
+	assert(Get(json, `i*.f*.#[cust2<=false].first`).Exists())
 
 }
 
@@ -1723,20 +1765,20 @@ func TestQueryArrayValues(t *testing.T) {
 			null
 		]
 	}`
-	assert(t, Get(json, `a*.#[0="Bob Dylan"]#|#`).String() == "1")
-	assert(t, Get(json, `a*.#[0="Bob Dylan 2"]#|#`).String() == "0")
-	assert(t, Get(json, `a*.#[%"John*"]#|#`).String() == "2")
-	assert(t, Get(json, `a*.#[_%"John*"]#|#`).String() == "0")
-	assert(t, Get(json, `a*.#[="123"]#|#`).String() == "1")
+	assert(Get(json, `a*.#[0="Bob Dylan"]#|#`).String() == "1")
+	assert(Get(json, `a*.#[0="Bob Dylan 2"]#|#`).String() == "0")
+	assert(Get(json, `a*.#[%"John*"]#|#`).String() == "2")
+	assert(Get(json, `a*.#[_%"John*"]#|#`).String() == "0")
+	assert(Get(json, `a*.#[="123"]#|#`).String() == "1")
 }
 
 func TestParenQueries(t *testing.T) {
 	json := `{
 		"friends": [{"a":10},{"a":20},{"a":30},{"a":40}]
 	}`
-	assert(t, Get(json, "friends.#(a>9)#|#").Int() == 4)
-	assert(t, Get(json, "friends.#(a>10)#|#").Int() == 3)
-	assert(t, Get(json, "friends.#(a>40)#|#").Int() == 0)
+	assert(Get(json, "friends.#(a>9)#|#").Int() == 4)
+	assert(Get(json, "friends.#(a>10)#|#").Int() == 3)
+	assert(Get(json, "friends.#(a>40)#|#").Int() == 0)
 }
 
 func TestSubSelectors(t *testing.T) {
@@ -1764,8 +1806,8 @@ func TestSubSelectors(t *testing.T) {
 			]
 		}
 	  }`
-	assert(t, Get(json, "[]").String() == "[]")
-	assert(t, Get(json, "{}").String() == "{}")
+	assert(Get(json, "[]").String() == "[]")
+	assert(Get(json, "{}").String() == "{}")
 	res := Get(json, `{`+
 		`abc:info.friends.0.first,`+
 		`info.friends.1.last,`+
@@ -1776,20 +1818,20 @@ func TestSubSelectors(t *testing.T) {
 		`}.@pretty.@ugly`).String()
 	// println(res)
 	// {"abc":"Dale","last":"Craig","\"a\ra\"":"Person","_":{"123":false},"_":[1]}
-	assert(t, Get(res, "abc").String() == "Dale")
-	assert(t, Get(res, "last").String() == "Craig")
-	assert(t, Get(res, "\"a\ra\"").String() == "Person")
-	assert(t, Get(res, "@reverse.abc").String() == "Person")
-	assert(t, Get(res, "_.123").String() == "false")
-	assert(t, Get(res, "@reverse._.0").String() == "1")
-	assert(t, Get(json, "info.friends.[0.first,1.extra.0]").String() ==
+	assert(Get(res, "abc").String() == "Dale")
+	assert(Get(res, "last").String() == "Craig")
+	assert(Get(res, "\"a\ra\"").String() == "Person")
+	assert(Get(res, "@reverse.abc").String() == "Person")
+	assert(Get(res, "_.123").String() == "false")
+	assert(Get(res, "@reverse._.0").String() == "1")
+	assert(Get(json, "info.friends.[0.first,1.extra.0]").String() ==
 		`["Dale",40]`)
-	assert(t, Get(json, "info.friends.#.[first,extra.0]").String() ==
+	assert(Get(json, "info.friends.#.[first,extra.0]").String() ==
 		`[["Dale",10],["Roger",40]]`)
 }
 
 func TestArrayCountRawOutput(t *testing.T) {
-	assert(t, Get(`[1,2,3,4]`, "#").Raw == "4")
+	assert(Get(`[1,2,3,4]`, "#").Raw == "4")
 }
 
 func TestParseQuery(t *testing.T) {
@@ -1798,28 +1840,28 @@ func TestParseQuery(t *testing.T) {
 
 	path, op, value, remain, _, _, ok =
 		parseQuery(`#(service_roles.#(=="one").()==asdf).cap`)
-	assert(t, ok &&
+	assert(ok &&
 		path == `service_roles.#(=="one").()` &&
 		op == "=" &&
 		value == `asdf` &&
 		remain == `.cap`)
 
 	path, op, value, remain, _, _, ok = parseQuery(`#(first_name%"Murphy").last`)
-	assert(t, ok &&
+	assert(ok &&
 		path == `first_name` &&
 		op == `%` &&
 		value == `"Murphy"` &&
 		remain == `.last`)
 
 	path, op, value, remain, _, _, ok = parseQuery(`#( first_name !% "Murphy" ).last`)
-	assert(t, ok &&
+	assert(ok &&
 		path == `first_name` &&
 		op == `!%` &&
 		value == `"Murphy"` &&
 		remain == `.last`)
 
 	path, op, value, remain, _, _, ok = parseQuery(`#(service_roles.#(=="one"))`)
-	assert(t, ok &&
+	assert(ok &&
 		path == `service_roles.#(=="one")` &&
 		op == `` &&
 		value == `` &&
@@ -1827,7 +1869,7 @@ func TestParseQuery(t *testing.T) {
 
 	path, op, value, remain, _, _, ok =
 		parseQuery(`#(a\("\"(".#(=="o\"(ne")%"ab\")").remain`)
-	assert(t, ok &&
+	assert(ok &&
 		path == `a\("\"(".#(=="o\"(ne")` &&
 		op == "%" &&
 		value == `"ab\")"` &&
@@ -1858,13 +1900,13 @@ func TestParentSubQuery(t *testing.T) {
 	  }`
 	res := Get(json, `topology.instances.#( service_roles.#(=="one"))#.service_version`)
 	// should return two instances
-	assert(t, res.String() == `["1.2.3","1.2.2"]`)
+	assert(res.String() == `["1.2.3","1.2.2"]`)
 }
 
 func TestSingleModifier(t *testing.T) {
 	var data = `{"@key": "value"}`
-	assert(t, Get(data, "@key").String() == "value")
-	assert(t, Get(data, "\\@key").String() == "value")
+	assert(Get(data, "@key").String() == "value")
+	assert(Get(data, "\\@key").String() == "value")
 }
 
 func TestModifiersInMultipaths(t *testing.T) {
@@ -1885,22 +1927,22 @@ func TestModifiersInMultipaths(t *testing.T) {
 
 	res := Get(json, `friends.#.{age,first|@case:upper}|@ugly`)
 	exp := `[{"age":44,"@case:upper":"DALE"},{"age":68,"@case:upper":"ROGER"},{"age":47,"@case:upper":"JANE"}]`
-	assert(t, res.Raw == exp)
+	assert(res.Raw == exp)
 
 	res = Get(json, `{friends.#.{age,first:first|@case:upper}|0.first}`)
 	exp = `{"first":"DALE"}`
-	assert(t, res.Raw == exp)
+	assert(res.Raw == exp)
 
 	res = Get(readmeJSON, `{"children":children|@case:upper,"name":name.first,"age":age}`)
 	exp = `{"children":["SARA","ALEX","JACK"],"name":"Tom","age":37}`
-	assert(t, res.Raw == exp)
+	assert(res.Raw == exp)
 }
 
 func TestIssue141(t *testing.T) {
 	json := `{"data": [{"q": 11, "w": 12}, {"q": 21, "w": 22}, {"q": 31, "w": 32} ], "sql": "some stuff here"}`
-	assert(t, Get(json, "data.#").Int() == 3)
-	assert(t, Get(json, "data.#.{q}|@ugly").Raw == `[{"q":11},{"q":21},{"q":31}]`)
-	assert(t, Get(json, "data.#.q|@ugly").Raw == `[11,21,31]`)
+	assert(Get(json, "data.#").Int() == 3)
+	assert(Get(json, "data.#.{q}|@ugly").Raw == `[{"q":11},{"q":21},{"q":31}]`)
+	assert(Get(json, "data.#.q|@ugly").Raw == `[11,21,31]`)
 }
 
 func TestChainedModifierStringArgs(t *testing.T) {
@@ -1917,29 +1959,29 @@ func TestChainedModifierStringArgs(t *testing.T) {
 		return "[" + json + "," + arg + "]"
 	})
 	res := Get("[]", `@push:"2"|@push:"3"|@push:{"a":"b","c":["e","f"]}|@push:true|@push:10.23`)
-	assert(t, res.String() == `["2","3",{"a":"b","c":["e","f"]},true,10.23]`)
+	assert(res.String() == `["2","3",{"a":"b","c":["e","f"]},true,10.23]`)
 }
 
 func TestFlatten(t *testing.T) {
 	json := `[1,[2],[3,4],[5,[6,[7]]],{"hi":"there"},8,[9]]`
-	assert(t, Get(json, "@flatten").String() == `[1,2,3,4,5,[6,[7]],{"hi":"there"},8,9]`)
-	assert(t, Get(json, `@flatten:{"deep":true}`).String() == `[1,2,3,4,5,6,7,{"hi":"there"},8,9]`)
-	assert(t, Get(`{"9999":1234}`, "@flatten").String() == `{"9999":1234}`)
+	assert(Get(json, "@flatten").String() == `[1,2,3,4,5,[6,[7]],{"hi":"there"},8,9]`)
+	assert(Get(json, `@flatten:{"deep":true}`).String() == `[1,2,3,4,5,6,7,{"hi":"there"},8,9]`)
+	assert(Get(`{"9999":1234}`, "@flatten").String() == `{"9999":1234}`)
 }
 
 func TestJoin(t *testing.T) {
-	assert(t, Get(`[{},{}]`, "@join").String() == `{}`)
-	assert(t, Get(`[{"a":1},{"b":2}]`, "@join").String() == `{"a":1,"b":2}`)
-	assert(t, Get(`[{"a":1,"b":1},{"b":2}]`, "@join").String() == `{"a":1,"b":2}`)
-	assert(t, Get(`[{"a":1,"b":1},{"b":2},5,{"c":3}]`, "@join").String() == `{"a":1,"b":2,"c":3}`)
-	assert(t, Get(`[{"a":1,"b":1},{"b":2},5,{"c":3}]`, `@join:{"preserve":true}`).String() == `{"a":1,"b":1,"b":2,"c":3}`)
-	assert(t, Get(`[{"a":1,"b":1},{"b":2},5,{"c":3}]`, `@join:{"preserve":true}.b`).String() == `1`)
-	assert(t, Get(`{"9999":1234}`, "@join").String() == `{"9999":1234}`)
+	assert(Get(`[{},{}]`, "@join").String() == `{}`)
+	assert(Get(`[{"a":1},{"b":2}]`, "@join").String() == `{"a":1,"b":2}`)
+	assert(Get(`[{"a":1,"b":1},{"b":2}]`, "@join").String() == `{"a":1,"b":2}`)
+	assert(Get(`[{"a":1,"b":1},{"b":2},5,{"c":3}]`, "@join").String() == `{"a":1,"b":2,"c":3}`)
+	assert(Get(`[{"a":1,"b":1},{"b":2},5,{"c":3}]`, `@join:{"preserve":true}`).String() == `{"a":1,"b":1,"b":2,"c":3}`)
+	assert(Get(`[{"a":1,"b":1},{"b":2},5,{"c":3}]`, `@join:{"preserve":true}.b`).String() == `1`)
+	assert(Get(`{"9999":1234}`, "@join").String() == `{"9999":1234}`)
 }
 
 func TestValid(t *testing.T) {
-	assert(t, Get("[{}", "@valid").Exists() == false)
-	assert(t, Get("[{}]", "@valid").Exists() == true)
+	assert(Get("[{}", "@valid").Exists() == false)
+	assert(Get("[{}]", "@valid").Exists() == true)
 }
 
 // https://github.com/tidwall/gjson/issues/152
@@ -2054,20 +2096,20 @@ func TestJoin152(t *testing.T) {
 	  }`
 
 	res := Get(json, "historical.summary.days.#.hours|@flatten|#.humidity.value")
-	assert(t, res.Raw == `[92.0,92.0,91.0,91.0,67.0]`)
+	assert(res.Raw == `[92.0,92.0,91.0,91.0,67.0]`)
 }
 
 func TestVariousFuzz(t *testing.T) {
-	// Issue #192	assert(t, squash(`"000"hello`) == `"000"`)
-	assert(t, squash(`"000"`) == `"000"`)
-	assert(t, squash(`"000`) == `"000`)
-	assert(t, squash(`"`) == `"`)
+	// Issue #192	assert(squash(`"000"hello`) == `"000"`)
+	assert(squash(`"000"`) == `"000"`)
+	assert(squash(`"000`) == `"000`)
+	assert(squash(`"`) == `"`)
 
-	assert(t, squash(`[000]hello`) == `[000]`)
-	assert(t, squash(`[000]`) == `[000]`)
-	assert(t, squash(`[000`) == `[000`)
-	assert(t, squash(`[`) == `[`)
-	assert(t, squash(`]`) == `]`)
+	assert(squash(`[000]hello`) == `[000]`)
+	assert(squash(`[000]`) == `[000]`)
+	assert(squash(`[000`) == `[000`)
+	assert(squash(`[`) == `[`)
+	assert(squash(`]`) == `]`)
 
 	testJSON := `0.#[[{}]].@valid:"000`
 	Get(testJSON, testJSON)
@@ -2098,22 +2140,22 @@ func TestSubpathsWithMultipaths(t *testing.T) {
   4
 ]
 `
-	assert(t, Get(json, `1.values.@ugly`).Raw == `["a","b","c","d","e"]`)
-	assert(t, Get(json, `1.values.[0,3]`).Raw == `["a","d"]`)
-	assert(t, Get(json, `3.@ugly`).Raw == `["a","b","c","d","e"]`)
-	assert(t, Get(json, `3.[0,3]`).Raw == `["a","d"]`)
-	assert(t, Get(json, `#.@ugly`).Raw == `[{"a":1},{"a":2,"values":["a","b","c","d","e"]},true,["a","b","c","d","e"],4]`)
-	assert(t, Get(json, `#.[0,3]`).Raw == `[[],[],[],["a","d"],[]]`)
+	assert(Get(json, `1.values.@ugly`).Raw == `["a","b","c","d","e"]`)
+	assert(Get(json, `1.values.[0,3]`).Raw == `["a","d"]`)
+	assert(Get(json, `3.@ugly`).Raw == `["a","b","c","d","e"]`)
+	assert(Get(json, `3.[0,3]`).Raw == `["a","d"]`)
+	assert(Get(json, `#.@ugly`).Raw == `[{"a":1},{"a":2,"values":["a","b","c","d","e"]},true,["a","b","c","d","e"],4]`)
+	assert(Get(json, `#.[0,3]`).Raw == `[[],[],[],["a","d"],[]]`)
 }
 
 func TestFlattenRemoveNonExist(t *testing.T) {
 	raw := Get("[[1],[2,[[],[3]],[4,[5],[],[[[6]]]]]]", `@flatten:{"deep":true}`).Raw
-	assert(t, raw == "[1,2,3,4,5,6]")
+	assert(raw == "[1,2,3,4,5,6]")
 }
 
 func TestPipeEmptyArray(t *testing.T) {
 	raw := Get("[]", `#(hello)#`).Raw
-	assert(t, raw == "[]")
+	assert(raw == "[]")
 }
 
 func TestEncodedQueryString(t *testing.T) {
@@ -2124,8 +2166,8 @@ func TestEncodedQueryString(t *testing.T) {
 			{"first": "Jane", "last": "Murphy", "age": 47}
 		]
 	}`
-	assert(t, Get(json, `friends.#(last=="Mur\nphy").age`).Int() == 44)
-	assert(t, Get(json, `friends.#(last=="Murphy").age`).Int() == 47)
+	assert(Get(json, `friends.#(last=="Mur\nphy").age`).Int() == 44)
+	assert(Get(json, `friends.#(last=="Murphy").age`).Int() == 47)
 }
 
 func TestTildeQueries(t *testing.T) {
@@ -2153,14 +2195,14 @@ func TestTildeQueries(t *testing.T) {
 	exists := Get(json, `vals.#(b==~*)#.a`).Raw
 	existsNOT := Get(json, `vals.#(b!=~*)#.a`).Raw
 
-	assert(t, trues == "[2,6,7,8]")
-	assert(t, truesNOT == "[1,3,4,5,9,10,11]")
-	assert(t, falses == "[3,4,5,9,10,11]")
-	assert(t, falsesNOT == "[1,2,6,7,8]")
-	assert(t, nulls == "[10,11]")
-	assert(t, nullsNOT == "[1,2,3,4,5,6,7,8,9]")
-	assert(t, exists == "[1,2,3,4,5,6,7,8,9,10]")
-	assert(t, existsNOT == "[11]")
+	assert(trues == "[2,6,7,8]")
+	assert(truesNOT == "[1,3,4,5,9,10,11]")
+	assert(falses == "[3,4,5,9,10,11]")
+	assert(falsesNOT == "[1,2,6,7,8]")
+	assert(nulls == "[10,11]")
+	assert(nullsNOT == "[1,2,3,4,5,6,7,8,9]")
+	assert(exists == "[1,2,3,4,5,6,7,8,9,10]")
+	assert(existsNOT == "[11]")
 	json = `{
 		"vals": [
 		  { "a": 1, "b": "something" },
@@ -2185,14 +2227,14 @@ func TestTildeQueries(t *testing.T) {
 	nullsNOT = Get(json, `vals.#(b!=~null)#.a`).Raw
 	exists = Get(json, `vals.#(b==~*)#.a`).Raw
 	existsNOT = Get(json, `vals.#(b!=~*)#.a`).Raw
-	assert(t, trues == "[6,7,8]")
-	assert(t, truesNOT == "[1,2,3,4,5,9,10,11]")
-	assert(t, falses == "[3,4,5,9,10,11]")
-	assert(t, falsesNOT == "[1,2,6,7,8]")
-	assert(t, nulls == "[10,11]")
-	assert(t, nullsNOT == "[1,2,3,4,5,6,7,8,9]")
-	assert(t, exists == "[1,2,3,4,5,6,7,8,9,10]")
-	assert(t, existsNOT == "[11]")
+	assert(trues == "[6,7,8]")
+	assert(truesNOT == "[1,2,3,4,5,9,10,11]")
+	assert(falses == "[3,4,5,9,10,11]")
+	assert(falsesNOT == "[1,2,6,7,8]")
+	assert(nulls == "[10,11]")
+	assert(nullsNOT == "[1,2,3,4,5,6,7,8,9]")
+	assert(exists == "[1,2,3,4,5,6,7,8,9,10]")
+	assert(existsNOT == "[11]")
 }
 
 func TestModifierDoubleQuotes(t *testing.T) {
@@ -2221,7 +2263,7 @@ func TestModifierDoubleQuotes(t *testing.T) {
 
 	res := Get(josn, "data.#.{name,value:{productId,vendorId}.@string.@ugly}")
 
-	assert(t, res.Raw == `[`+
+	assert(res.Raw == `[`+
 		`{"name":"Product P4","value":"{\"productId\":\"1bb3\",\"vendorId\":\"10de\"}"},`+
 		`{"name":"Product P4","value":"{\"productId\":\"1cc3\",\"vendorId\":\"20de\"}"},`+
 		`{"name":"Product P4","value":"{\"productId\":\"1dd3\",\"vendorId\":\"30de\"}"}`+
@@ -2266,10 +2308,10 @@ func TestIndexes(t *testing.T) {
 	for _, tc := range testCases {
 		r := Get(exampleJSON, tc.path)
 
-		assert(t, len(r.Indexes) == len(tc.expected))
+		assert(len(r.Indexes) == len(tc.expected))
 
 		for i, a := range r.Indexes {
-			assert(t, string(exampleJSON[a]) == tc.expected[i])
+			assert(string(exampleJSON[a]) == tc.expected[i])
 		}
 	}
 }
@@ -2284,12 +2326,12 @@ func TestIndexesMatchesRaw(t *testing.T) {
 		]
 	}`
 	r := Get(exampleJSON, `objectArray.#(age>43)#.first`)
-	assert(t, len(r.Indexes) == 2)
-	assert(t, Parse(exampleJSON[r.Indexes[0]:]).String() == "Dale")
-	assert(t, Parse(exampleJSON[r.Indexes[1]:]).String() == "Roger")
+	assert(len(r.Indexes) == 2)
+	assert(Parse(exampleJSON[r.Indexes[0]:]).String() == "Dale")
+	assert(Parse(exampleJSON[r.Indexes[1]:]).String() == "Roger")
 	r = Get(exampleJSON, `objectArray.#(age>43)#`)
-	assert(t, Parse(exampleJSON[r.Indexes[0]:]).Get("first").String() == "Dale")
-	assert(t, Parse(exampleJSON[r.Indexes[1]:]).Get("first").String() == "Roger")
+	assert(Parse(exampleJSON[r.Indexes[0]:]).Get("first").String() == "Dale")
+	assert(Parse(exampleJSON[r.Indexes[1]:]).Get("first").String() == "Roger")
 }
 
 func TestIssue240(t *testing.T) {
@@ -2299,7 +2341,7 @@ func TestIssue240(t *testing.T) {
 		}
 	}`
 	parsed := Parse(nonArrayData)
-	assert(t, len(parsed.Get("params.data").Array()) == 1)
+	assert(len(parsed.Get("params.data").Array()) == 1)
 
 	arrayData := `{"jsonrpc":"2.0","method":"subscription","params":
 		{"channel":"funny_channel","data":[
@@ -2307,7 +2349,7 @@ func TestIssue240(t *testing.T) {
 		]}
 	}`
 	parsed = Parse(arrayData)
-	assert(t, len(parsed.Get("params.data").Array()) == 1)
+	assert(len(parsed.Get("params.data").Array()) == 1)
 }
 
 func TestKeysValuesModifier(t *testing.T) {
@@ -2325,66 +2367,66 @@ func TestKeysValuesModifier(t *testing.T) {
 		  "update": "2020/04/15 15:59:54",
 		}
 	  }`
-	assert(t, Get(json, `@keys`).String() == `["1300014","1300015"]`)
-	assert(t, Get(``, `@keys`).String() == `[]`)
-	assert(t, Get(`"hello"`, `@keys`).String() == `[null]`)
-	assert(t, Get(`[]`, `@keys`).String() == `[]`)
-	assert(t, Get(`[1,2,3]`, `@keys`).String() == `[null,null,null]`)
+	assert(Get(json, `@keys`).String() == `["1300014","1300015"]`)
+	assert(Get(``, `@keys`).String() == `[]`)
+	assert(Get(`"hello"`, `@keys`).String() == `[null]`)
+	assert(Get(`[]`, `@keys`).String() == `[]`)
+	assert(Get(`[1,2,3]`, `@keys`).String() == `[null,null,null]`)
 
-	assert(t, Get(json, `@values.#.code`).String() == `["1300014","1300015"]`)
-	assert(t, Get(``, `@values`).String() == `[]`)
-	assert(t, Get(`"hello"`, `@values`).String() == `["hello"]`)
-	assert(t, Get(`[]`, `@values`).String() == `[]`)
-	assert(t, Get(`[1,2,3]`, `@values`).String() == `[1,2,3]`)
+	assert(Get(json, `@values.#.code`).String() == `["1300014","1300015"]`)
+	assert(Get(``, `@values`).String() == `[]`)
+	assert(Get(`"hello"`, `@values`).String() == `["hello"]`)
+	assert(Get(`[]`, `@values`).String() == `[]`)
+	assert(Get(`[1,2,3]`, `@values`).String() == `[1,2,3]`)
 }
 
 func TestEmptyValueQuery(t *testing.T) {
 	// issue: https://github.com/tidwall/gjson/issues/246
-	assert(t, Get(
+	assert(Get(
 		`["ig","","tw","fb","tw","ig","tw"]`,
 		`#(!="")#`).Raw ==
 		`["ig","tw","fb","tw","ig","tw"]`)
-	assert(t, Get(
+	assert(Get(
 		`["ig","","tw","fb","tw","ig","tw"]`,
 		`#(!=)#`).Raw ==
 		`["ig","tw","fb","tw","ig","tw"]`)
 }
 
 func TestParseIndex(t *testing.T) {
-	assert(t, Parse(`{}`).Index == 0)
-	assert(t, Parse(` {}`).Index == 1)
-	assert(t, Parse(` []`).Index == 1)
-	assert(t, Parse(` true`).Index == 1)
-	assert(t, Parse(` false`).Index == 1)
-	assert(t, Parse(` null`).Index == 1)
+	assert(Parse(`{}`).Index == 0)
+	assert(Parse(` {}`).Index == 1)
+	assert(Parse(` []`).Index == 1)
+	assert(Parse(` true`).Index == 1)
+	assert(Parse(` false`).Index == 1)
+	assert(Parse(` null`).Index == 1)
 }
 
 func TestRevSquash(t *testing.T) {
-	assert(t, revSquash(` {}`) == `{}`)
-	assert(t, revSquash(` }`) == ` }`)
-	assert(t, revSquash(` [123]`) == `[123]`)
-	assert(t, revSquash(` ,123,123]`) == ` ,123,123]`)
-	assert(t, revSquash(` hello,[[true,false],[0,1,2,3,5],[123]]`) == `[[true,false],[0,1,2,3,5],[123]]`)
-	assert(t, revSquash(` "hello"`) == `"hello"`)
-	assert(t, revSquash(` "hel\\lo"`) == `"hel\\lo"`)
-	assert(t, revSquash(` "hel\\"lo"`) == `"lo"`)
-	assert(t, revSquash(` "hel\\\"lo"`) == `"hel\\\"lo"`)
-	assert(t, revSquash(`hel\\\"lo"`) == `hel\\\"lo"`)
-	assert(t, revSquash(`\"hel\\\"lo"`) == `\"hel\\\"lo"`)
-	assert(t, revSquash(`\\\"hel\\\"lo"`) == `\\\"hel\\\"lo"`)
-	assert(t, revSquash(`\\\\"hel\\\"lo"`) == `"hel\\\"lo"`)
-	assert(t, revSquash(`hello"`) == `hello"`)
+	assert(revSquash(` {}`) == `{}`)
+	assert(revSquash(` }`) == ` }`)
+	assert(revSquash(` [123]`) == `[123]`)
+	assert(revSquash(` ,123,123]`) == ` ,123,123]`)
+	assert(revSquash(` hello,[[true,false],[0,1,2,3,5],[123]]`) == `[[true,false],[0,1,2,3,5],[123]]`)
+	assert(revSquash(` "hello"`) == `"hello"`)
+	assert(revSquash(` "hel\\lo"`) == `"hel\\lo"`)
+	assert(revSquash(` "hel\\"lo"`) == `"lo"`)
+	assert(revSquash(` "hel\\\"lo"`) == `"hel\\\"lo"`)
+	assert(revSquash(`hel\\\"lo"`) == `hel\\\"lo"`)
+	assert(revSquash(`\"hel\\\"lo"`) == `\"hel\\\"lo"`)
+	assert(revSquash(`\\\"hel\\\"lo"`) == `\\\"hel\\\"lo"`)
+	assert(revSquash(`\\\\"hel\\\"lo"`) == `"hel\\\"lo"`)
+	assert(revSquash(`hello"`) == `hello"`)
 	json := `true,[0,1,"sadf\"asdf",{"hi":["hello","t\"\"u",{"a":"b"}]},9]`
-	assert(t, revSquash(json) == json[5:])
-	assert(t, revSquash(json[:len(json)-3]) == `{"hi":["hello","t\"\"u",{"a":"b"}]}`)
-	assert(t, revSquash(json[:len(json)-4]) == `["hello","t\"\"u",{"a":"b"}]`)
-	assert(t, revSquash(json[:len(json)-5]) == `{"a":"b"}`)
-	assert(t, revSquash(json[:len(json)-6]) == `"b"`)
-	assert(t, revSquash(json[:len(json)-10]) == `"a"`)
-	assert(t, revSquash(json[:len(json)-15]) == `"t\"\"u"`)
-	assert(t, revSquash(json[:len(json)-24]) == `"hello"`)
-	assert(t, revSquash(json[:len(json)-33]) == `"hi"`)
-	assert(t, revSquash(json[:len(json)-39]) == `"sadf\"asdf"`)
+	assert(revSquash(json) == json[5:])
+	assert(revSquash(json[:len(json)-3]) == `{"hi":["hello","t\"\"u",{"a":"b"}]}`)
+	assert(revSquash(json[:len(json)-4]) == `["hello","t\"\"u",{"a":"b"}]`)
+	assert(revSquash(json[:len(json)-5]) == `{"a":"b"}`)
+	assert(revSquash(json[:len(json)-6]) == `"b"`)
+	assert(revSquash(json[:len(json)-10]) == `"a"`)
+	assert(revSquash(json[:len(json)-15]) == `"t\"\"u"`)
+	assert(revSquash(json[:len(json)-24]) == `"hello"`)
+	assert(revSquash(json[:len(json)-33]) == `"hi"`)
+	assert(revSquash(json[:len(json)-39]) == `"sadf\"asdf"`)
 }
 
 const readmeJSON = `
@@ -2402,20 +2444,20 @@ const readmeJSON = `
 `
 
 func TestQueryGetPath(t *testing.T) {
-	assert(t, strings.Join(
+	assert(strings.Join(
 		Get(readmeJSON, "friends.#.first").Paths(readmeJSON), " ") ==
 		"friends.0.first friends.1.first friends.2.first")
-	assert(t, strings.Join(
+	assert(strings.Join(
 		Get(readmeJSON, "friends.#(last=Murphy)").Paths(readmeJSON), " ") ==
 		"")
-	assert(t, Get(readmeJSON, "friends.#(last=Murphy)").Path(readmeJSON) ==
+	assert(Get(readmeJSON, "friends.#(last=Murphy)").Path(readmeJSON) ==
 		"friends.0")
-	assert(t, strings.Join(
+	assert(strings.Join(
 		Get(readmeJSON, "friends.#(last=Murphy)#").Paths(readmeJSON), " ") ==
 		"friends.0 friends.2")
 	arr := Get(readmeJSON, "friends.#.first").Array()
 	for i := range arr {
-		assert(t, arr[i].Path(readmeJSON) == fmt.Sprintf("friends.%d.first", i))
+		assert(arr[i].Path(readmeJSON) == fmt.Sprintf("friends.%d.first", i))
 	}
 }
 
@@ -2423,25 +2465,25 @@ func TestStaticJSON(t *testing.T) {
 	json := `{
 		"name": {"first": "Tom", "last": "Anderson"}
 	}`
-	assert(t, Get(json,
+	assert(Get(json,
 		`"bar"`).Raw ==
 		``)
-	assert(t, Get(json,
+	assert(Get(json,
 		`!"bar"`).Raw ==
 		`"bar"`)
-	assert(t, Get(json,
+	assert(Get(json,
 		`!{"name":{"first":"Tom"}}.{name.first}.first`).Raw ==
 		`"Tom"`)
-	assert(t, Get(json,
+	assert(Get(json,
 		`{name.last,"foo":!"bar"}`).Raw ==
 		`{"last":"Anderson","foo":"bar"}`)
-	assert(t, Get(json,
+	assert(Get(json,
 		`{name.last,"foo":!{"a":"b"},"that"}`).Raw ==
 		`{"last":"Anderson","foo":{"a":"b"}}`)
-	assert(t, Get(json,
+	assert(Get(json,
 		`{name.last,"foo":!{"c":"d"},!"that"}`).Raw ==
 		`{"last":"Anderson","foo":{"c":"d"},"_":"that"}`)
-	assert(t, Get(json,
+	assert(Get(json,
 		`[!true,!false,!null,!hello,{"name":!"andy",name.last},+inf,!["any","thing"]]`).Raw ==
 		`[true,false,null,{"name":"andy","last":"Anderson"},["any","thing"]]`,
 	)
@@ -2459,24 +2501,24 @@ func TestArrayKeys(t *testing.T) {
 	json += "]"
 	var i int
 	Parse(json).ForEach(func(key, value Result) bool {
-		assert(t, key.String() == fmt.Sprint(i))
-		assert(t, key.Int() == int64(i))
+		assert(key.String() == fmt.Sprint(i))
+		assert(key.Int() == int64(i))
 		i++
 		return true
 	})
-	assert(t, i == N)
+	assert(i == N)
 }
 
 func TestToFromStr(t *testing.T) {
 	json := `{"Message":"{\"Records\":[{\"eventVersion\":\"2.1\"}]"}`
 	res := Get(json, "Message.@fromstr.Records.#.eventVersion.@tostr").Raw
-	assert(t, res == `["\"2.1\""]`)
+	assert(res == `["\"2.1\""]`)
 }
 
 func TestGroup(t *testing.T) {
 	json := `{"id":["123","456","789"],"val":[2,1]}`
 	res := Get(json, "@group").Raw
-	assert(t, res == `[{"id":"123","val":2},{"id":"456","val":1},{"id":"789"}]`)
+	assert(res == `[{"id":"123","val":2},{"id":"456","val":1},{"id":"789"}]`)
 
 	json = `
 {
@@ -2506,7 +2548,7 @@ func TestGroup(t *testing.T) {
   }
   `
 	res = Get(json, `{"id":issues.#.id,"plans":issues.#.fields.labels.#(%"plan:*")#|#.#}|@group|#(plans>=2)#.id`).Raw
-	assert(t, res == `["123"]`)
+	assert(res == `["123"]`)
 }
 
 func goJSONMarshal(i any) ([]byte, error) {
@@ -2586,14 +2628,14 @@ func TestIndexAtSymbol(t *testing.T) {
 		  "sh": "http://www.w3.org/ns/shacl#"
 		}
 	}`
-	assert(t, Get(json, "@context.@vocab").Index == 85)
+	assert(Get(json, "@context.@vocab").Index == 85)
 }
 
 func TestDeepModifierWithOptions(t *testing.T) {
 	rawJson := `{"x":[{"y":[{"z":{"b":1, "c":   2, "a":3   }    }   ]}]}`
 	jsonPathExpr := `x.#.y.#.z.@pretty:{"sortKeys":true}`
 	results := GetManyBytes([]byte(rawJson), jsonPathExpr)
-	assert(t, len(results) == 1)
+	assert(len(results) == 1)
 	actual := results[0].Raw
 	expected := `[[{"a": 3, "b": 1, "c": 2}` + "\n" + `]]`
 	if expected != actual {
@@ -2609,15 +2651,15 @@ func TestIssue301(t *testing.T) {
 		"fav.movie": ["Deer Hunter"]
 	}`
 
-	assert(t, Get(json, `children.0`).String() == "Sara")
-	assert(t, Get(json, `children.[0]`).String() == `["Sara"]`)
-	assert(t, Get(json, `children.1`).String() == "Alex")
-	assert(t, Get(json, `children.[1]`).String() == `["Alex"]`)
-	assert(t, Get(json, `children.[10]`).String() == `[]`)
-	assert(t, Get(json, `fav\.movie.0`).String() == "Deer Hunter")
-	assert(t, Get(json, `fav\.movie.[0]`).String() == `["Deer Hunter"]`)
-	assert(t, Get(json, `fav\.movie.1`).String() == "")
-	assert(t, Get(json, `fav\.movie.[1]`).String() == "[]")
+	assert(Get(json, `children.0`).String() == "Sara")
+	assert(Get(json, `children.[0]`).String() == `["Sara"]`)
+	assert(Get(json, `children.1`).String() == "Alex")
+	assert(Get(json, `children.[1]`).String() == `["Alex"]`)
+	assert(Get(json, `children.[10]`).String() == `[]`)
+	assert(Get(json, `fav\.movie.0`).String() == "Deer Hunter")
+	assert(Get(json, `fav\.movie.[0]`).String() == `["Deer Hunter"]`)
+	assert(Get(json, `fav\.movie.1`).String() == "")
+	assert(Get(json, `fav\.movie.[1]`).String() == "[]")
 
 }
 
@@ -2664,9 +2706,9 @@ func TestModDig(t *testing.T) {
 			}
 		}
 	`
-	assert(t, Get(json, "group.@dig:#(refid=123)|0.fields.labels.0").String() == "milestone_1")
-	assert(t, Get(json, "group.@dig:#(refid=456)|0.fields.labels.0").String() == "milestone_2")
-	assert(t, Get(json, "group.@dig:#(refid=789)|0.fields.labels.0").String() == "milestone_3")
+	assert(Get(json, "group.@dig:#(refid=123)|0.fields.labels.0").String() == "milestone_1")
+	assert(Get(json, "group.@dig:#(refid=456)|0.fields.labels.0").String() == "milestone_2")
+	assert(Get(json, "group.@dig:#(refid=789)|0.fields.labels.0").String() == "milestone_3")
 	json = `
 	{ "something": {
 		"anything": {
@@ -2682,8 +2724,8 @@ func TestModDig(t *testing.T) {
 		}
 	  }
 	}`
-	assert(t, Get(json, "@dig:name").String() == `["melinda","jake"]`)
-	assert(t, Get(json, "@dig:secret").String() == `["password"]`)
+	assert(Get(json, "@dig:name").String() == `["melinda","jake"]`)
+	assert(Get(json, "@dig:secret").String() == `["password"]`)
 }
 
 func TestEscape(t *testing.T) {
@@ -2694,9 +2736,9 @@ func TestEscape(t *testing.T) {
 		  }
 	  }`
 	user := Get(json, "user")
-	assert(t, user.Get(Escape("first.name")).String() == "Janet")
-	assert(t, user.Get(Escape("last.name")).String() == "Prichard")
-	assert(t, user.Get("first.name").String() == "")
+	assert(user.Get(Escape("first.name")).String() == "Janet")
+	assert(user.Get(Escape("last.name")).String() == "Prichard")
+	assert(user.Get("first.name").String() == "")
 }
 
 func TestIter(t *testing.T) {
@@ -2710,21 +2752,21 @@ func TestIter(t *testing.T) {
 	c := 'a'
 	i := 1
 	for key, value := range Parse(json).All() {
-		assert(t, key.String() == fmt.Sprintf("%c", c))
-		assert(t, int(value.Int()) == i)
+		assert(key.String() == fmt.Sprintf("%c", c))
+		assert(int(value.Int()) == i)
 		c++
 		i++
 	}
 
 	c = 'a'
 	for key := range Parse(json).Keys() {
-		assert(t, key.String() == fmt.Sprintf("%c", c))
+		assert(key.String() == fmt.Sprintf("%c", c))
 		c++
 	}
 
 	i = 1
 	for value := range Parse(json).Values() {
-		assert(t, int(value.Int()) == i)
+		assert(int(value.Int()) == i)
 		i++
 	}
 
@@ -2734,54 +2776,54 @@ func TestIntOverflow(t *testing.T) {
 	// https://github.com/tidwall/gjson/issues/394
 
 	// Numbers
-	assert(t, Parse("18446744073709551613").Uint() == 18446744073709551613)
-	assert(t, Parse("18446744073709551614").Uint() == 18446744073709551614)
-	assert(t, Parse("18446744073709551615").Uint() == 18446744073709551615)
-	assert(t, Parse("18446744073709551616").Uint() == 18446744073709551615)
-	assert(t, Parse("18446744073709551616.0").Uint() == 18446744073709551615)
-	assert(t, Parse("18446744073709551616.1").Uint() == 18446744073709551615)
-	assert(t, Parse("18446744073709551617.1").Uint() == 18446744073709551615)
-	assert(t, Parse("9223372036854775805").Int() == 9223372036854775805)
-	assert(t, Parse("9223372036854775806").Int() == 9223372036854775806)
-	assert(t, Parse("9223372036854775807").Int() == 9223372036854775807)
-	assert(t, Parse("9223372036854775808").Int() == 9223372036854775807)
-	assert(t, Parse("9223372036854775809").Int() == 9223372036854775807)
-	assert(t, Parse("9223372036854775809.0").Int() == 9223372036854775807)
-	assert(t, Parse("9223372036854775809.1").Int() == 9223372036854775807)
-	assert(t, Parse("9223372036854775809.1").Int() == 9223372036854775807)
-	assert(t, Parse("-9223372036854775805").Int() == -9223372036854775805)
-	assert(t, Parse("-9223372036854775806").Int() == -9223372036854775806)
-	assert(t, Parse("-9223372036854775807").Int() == -9223372036854775807)
-	assert(t, Parse("-9223372036854775808").Int() == -9223372036854775808)
-	assert(t, Parse("-9223372036854775809").Int() == -9223372036854775808)
-	assert(t, Parse("-9223372036854775809.0").Int() == -9223372036854775808)
-	assert(t, Parse("-9223372036854775809.1").Int() == -9223372036854775808)
-	assert(t, Parse("-9223372036854775809.1").Int() == -9223372036854775808)
+	assert(Parse("18446744073709551613").Uint() == 18446744073709551613)
+	assert(Parse("18446744073709551614").Uint() == 18446744073709551614)
+	assert(Parse("18446744073709551615").Uint() == 18446744073709551615)
+	assert(Parse("18446744073709551616").Uint() == 18446744073709551615)
+	assert(Parse("18446744073709551616.0").Uint() == 18446744073709551615)
+	assert(Parse("18446744073709551616.1").Uint() == 18446744073709551615)
+	assert(Parse("18446744073709551617.1").Uint() == 18446744073709551615)
+	assert(Parse("9223372036854775805").Int() == 9223372036854775805)
+	assert(Parse("9223372036854775806").Int() == 9223372036854775806)
+	assert(Parse("9223372036854775807").Int() == 9223372036854775807)
+	assert(Parse("9223372036854775808").Int() == 9223372036854775807)
+	assert(Parse("9223372036854775809").Int() == 9223372036854775807)
+	assert(Parse("9223372036854775809.0").Int() == 9223372036854775807)
+	assert(Parse("9223372036854775809.1").Int() == 9223372036854775807)
+	assert(Parse("9223372036854775809.1").Int() == 9223372036854775807)
+	assert(Parse("-9223372036854775805").Int() == -9223372036854775805)
+	assert(Parse("-9223372036854775806").Int() == -9223372036854775806)
+	assert(Parse("-9223372036854775807").Int() == -9223372036854775807)
+	assert(Parse("-9223372036854775808").Int() == -9223372036854775808)
+	assert(Parse("-9223372036854775809").Int() == -9223372036854775808)
+	assert(Parse("-9223372036854775809.0").Int() == -9223372036854775808)
+	assert(Parse("-9223372036854775809.1").Int() == -9223372036854775808)
+	assert(Parse("-9223372036854775809.1").Int() == -9223372036854775808)
 
 	// Strings
-	assert(t, Parse(`"18446744073709551613"`).Uint() == 18446744073709551613)
-	assert(t, Parse(`"18446744073709551614"`).Uint() == 18446744073709551614)
-	assert(t, Parse(`"18446744073709551615"`).Uint() == 18446744073709551615)
-	assert(t, Parse(`"18446744073709551616"`).Uint() == 18446744073709551615)
-	assert(t, Parse(`"18446744073709551616.0"`).Uint() == 18446744073709551615)
-	assert(t, Parse(`"18446744073709551616.1"`).Uint() == 18446744073709551615)
-	assert(t, Parse(`"18446744073709551617.1"`).Uint() == 18446744073709551615)
-	assert(t, Parse(`"9223372036854775805"`).Int() == 9223372036854775805)
-	assert(t, Parse(`"9223372036854775806"`).Int() == 9223372036854775806)
-	assert(t, Parse(`"9223372036854775807"`).Int() == 9223372036854775807)
-	assert(t, Parse(`"9223372036854775808"`).Int() == 9223372036854775807)
-	assert(t, Parse(`"9223372036854775809"`).Int() == 9223372036854775807)
-	assert(t, Parse(`"9223372036854775809.0"`).Int() == 9223372036854775807)
-	assert(t, Parse(`"9223372036854775809.1"`).Int() == 9223372036854775807)
-	assert(t, Parse(`"9223372036854775809.1"`).Int() == 9223372036854775807)
-	assert(t, Parse(`"-9223372036854775805"`).Int() == -9223372036854775805)
-	assert(t, Parse(`"-9223372036854775806"`).Int() == -9223372036854775806)
-	assert(t, Parse(`"-9223372036854775807"`).Int() == -9223372036854775807)
-	assert(t, Parse(`"-9223372036854775808"`).Int() == -9223372036854775808)
-	assert(t, Parse(`"-9223372036854775809"`).Int() == -9223372036854775808)
-	assert(t, Parse(`"-9223372036854775809.0"`).Int() == -9223372036854775808)
-	assert(t, Parse(`"-9223372036854775809.1"`).Int() == -9223372036854775808)
-	assert(t, Parse(`"-9223372036854775809.1"`).Int() == -9223372036854775808)
+	assert(Parse(`"18446744073709551613"`).Uint() == 18446744073709551613)
+	assert(Parse(`"18446744073709551614"`).Uint() == 18446744073709551614)
+	assert(Parse(`"18446744073709551615"`).Uint() == 18446744073709551615)
+	assert(Parse(`"18446744073709551616"`).Uint() == 18446744073709551615)
+	assert(Parse(`"18446744073709551616.0"`).Uint() == 18446744073709551615)
+	assert(Parse(`"18446744073709551616.1"`).Uint() == 18446744073709551615)
+	assert(Parse(`"18446744073709551617.1"`).Uint() == 18446744073709551615)
+	assert(Parse(`"9223372036854775805"`).Int() == 9223372036854775805)
+	assert(Parse(`"9223372036854775806"`).Int() == 9223372036854775806)
+	assert(Parse(`"9223372036854775807"`).Int() == 9223372036854775807)
+	assert(Parse(`"9223372036854775808"`).Int() == 9223372036854775807)
+	assert(Parse(`"9223372036854775809"`).Int() == 9223372036854775807)
+	assert(Parse(`"9223372036854775809.0"`).Int() == 9223372036854775807)
+	assert(Parse(`"9223372036854775809.1"`).Int() == 9223372036854775807)
+	assert(Parse(`"9223372036854775809.1"`).Int() == 9223372036854775807)
+	assert(Parse(`"-9223372036854775805"`).Int() == -9223372036854775805)
+	assert(Parse(`"-9223372036854775806"`).Int() == -9223372036854775806)
+	assert(Parse(`"-9223372036854775807"`).Int() == -9223372036854775807)
+	assert(Parse(`"-9223372036854775808"`).Int() == -9223372036854775808)
+	assert(Parse(`"-9223372036854775809"`).Int() == -9223372036854775808)
+	assert(Parse(`"-9223372036854775809.0"`).Int() == -9223372036854775808)
+	assert(Parse(`"-9223372036854775809.1"`).Int() == -9223372036854775808)
+	assert(Parse(`"-9223372036854775809.1"`).Int() == -9223372036854775808)
 }
 
 func TestPathRev(t *testing.T) {
@@ -2798,16 +2840,16 @@ func TestIssue403(t *testing.T) {
 		var s1 string
 		json.Unmarshal([]byte(inputs[i]), &s1)
 		s2 := Parse(inputs[i]).String()
-		assert(t, s1 == s2)
+		assert(s1 == s2)
 	}
 }
 
 func TestIssue404(t *testing.T) {
-	assert(t, Parse("18446744073709551616").Uint() == 18446744073709551615)
-	assert(t, Parse("92233720368547758070").Uint() == 18446744073709551615)
-	assert(t, Parse("25000000000000000000").Uint() == 18446744073709551615)
-	assert(t, Parse("24134132286002593217").Int() == 9223372036854775807)
-	assert(t, Parse("-24134132286002593217").Int() == -9223372036854775808)
+	assert(Parse("18446744073709551616").Uint() == 18446744073709551615)
+	assert(Parse("92233720368547758070").Uint() == 18446744073709551615)
+	assert(Parse("25000000000000000000").Uint() == 18446744073709551615)
+	assert(Parse("24134132286002593217").Int() == 9223372036854775807)
+	assert(Parse("-24134132286002593217").Int() == -9223372036854775808)
 	// test random numbers between 19-22 digits
 	for range 1000 {
 		n := (rand.Int() % 4) + 19
@@ -2820,62 +2862,62 @@ func TestIssue404(t *testing.T) {
 		x := Parse(s).Uint()
 		s3 := fmt.Sprintf("%022s", fmt.Sprintf("%d", x))
 		if s2 > "0018446744073709551615" {
-			assert(t, s3 == "0018446744073709551615")
+			assert(s3 == "0018446744073709551615")
 		} else {
-			assert(t, s2 == s3)
+			assert(s2 == s3)
 		}
 	}
 }
 
 func TestIssue405(t *testing.T) {
-	assert(t, Parse("2026-09-17T18:04:00Z").Int() == 0)
-	assert(t, Parse("2026-09-17T18:04:00Z").Uint() == 0)
-	assert(t, Parse("9.99999999999999e+17").Int() == 999999999999998976)
-	assert(t, Parse("99999999999999999.99").Uint() == 100000000000000000)
-	assert(t, Parse("abcdefghijklmnopqrst").Uint() == 0)
-	assert(t, Parse("abcdefghijklmnopqrst").Int() == 0)
+	assert(Parse("2026-09-17T18:04:00Z").Int() == 0)
+	assert(Parse("2026-09-17T18:04:00Z").Uint() == 0)
+	assert(Parse("9.99999999999999e+17").Int() == 999999999999998976)
+	assert(Parse("99999999999999999.99").Uint() == 100000000000000000)
+	assert(Parse("abcdefghijklmnopqrst").Uint() == 0)
+	assert(Parse("abcdefghijklmnopqrst").Int() == 0)
 }
 
 func TestIssue406(t *testing.T) {
-	assert(t, Parse(`"0000009007199254740993"`).Int() == 9007199254740993)
-	assert(t, Parse(`"0000009007199254740993"`).Uint() == 9007199254740993)
+	assert(Parse(`"0000009007199254740993"`).Int() == 9007199254740993)
+	assert(Parse(`"0000009007199254740993"`).Uint() == 9007199254740993)
 }
 
 func TestIssue407(t *testing.T) {
-	assert(t, Get(`[{}, {"a":1}]`, `@join:{"preserve":true}`).Raw == `{"a":1}`)
-	assert(t, Get(`[{"a":1}, {}]`, `@join:{"preserve":true}`).Raw == `{"a":1}`)
-	assert(t, Get(`[{}, {}]`, `@join:{"preserve":true}`).Raw == `{}`)
-	assert(t, Get(`[{ }, {"a":1}]`, `@join:{"preserve":true}`).Raw == `{"a":1}`)
-	assert(t, Get(`[{"a":1},{ }]`, `@join:{"preserve":true}`).Raw == `{"a":1}`)
-	assert(t, Get(`[  { }  ,  {"a":1}]`, `@join:{"preserve":true}`).Raw == `{"a":1}`)
+	assert(Get(`[{}, {"a":1}]`, `@join:{"preserve":true}`).Raw == `{"a":1}`)
+	assert(Get(`[{"a":1}, {}]`, `@join:{"preserve":true}`).Raw == `{"a":1}`)
+	assert(Get(`[{}, {}]`, `@join:{"preserve":true}`).Raw == `{}`)
+	assert(Get(`[{ }, {"a":1}]`, `@join:{"preserve":true}`).Raw == `{"a":1}`)
+	assert(Get(`[{"a":1},{ }]`, `@join:{"preserve":true}`).Raw == `{"a":1}`)
+	assert(Get(`[  { }  ,  {"a":1}]`, `@join:{"preserve":true}`).Raw == `{"a":1}`)
 }
 
 func TestNaNInf(t *testing.T) {
 	// Parse should return valid numbers
-	assert(t, math.IsNaN(Parse(`"nan"`).Float()))
-	assert(t, math.IsNaN(Parse(`"NaN"`).Float()))
-	assert(t, math.IsInf(Parse(`"+inf"`).Float(), +1))
-	assert(t, math.IsInf(Parse(`"-inf"`).Float(), -1))
-	assert(t, math.IsInf(Parse(`"+INF"`).Float(), +1))
-	assert(t, math.IsInf(Parse(`"-INF"`).Float(), -1))
+	assert(math.IsNaN(Parse(`"nan"`).Float()))
+	assert(math.IsNaN(Parse(`"NaN"`).Float()))
+	assert(math.IsInf(Parse(`"+inf"`).Float(), +1))
+	assert(math.IsInf(Parse(`"-inf"`).Float(), -1))
+	assert(math.IsInf(Parse(`"+INF"`).Float(), +1))
+	assert(math.IsInf(Parse(`"-INF"`).Float(), -1))
 
 	// invalid jsons that was allowed prior to 1.21
-	assert(t, Parse(`nan`).Type == Null)
-	assert(t, Parse(`NaN`).Type == Null)
-	assert(t, Parse(`+inf`).Type == Null)
-	assert(t, Parse(`+INF`).Type == Null)
-	assert(t, Parse(`-INF`).Type == Number) // quirk
+	assert(Parse(`nan`).Type == Null)
+	assert(Parse(`NaN`).Type == Null)
+	assert(Parse(`+inf`).Type == Null)
+	assert(Parse(`+INF`).Type == Null)
+	assert(Parse(`-INF`).Type == Number) // quirk
 }
 
 func TestIssue409(t *testing.T) {
-	assert(t, Get(`"[1,2,3]"`, "@this").Raw == `"[1,2,3]"`)
-	assert(t, Get(` "[1,2,3]" `, "@this").Raw == `"[1,2,3]"`)
-	assert(t, Get(` "[1,2,3]" `, "@this.1").Raw == "")
-	assert(t, Get(`"[1,2,3]"`, "1").Raw == "")
-	assert(t, Get(` "[1,2,3]" `, "1").Raw == "")
-	assert(t, Get(`"[1,2,3]"`, "#").Raw == "")
-	assert(t, Get(`"[[[["`, "0").Raw == "")
-	assert(t, Get(` "[[[[" `, "0").Raw == "")
+	assert(Get(`"[1,2,3]"`, "@this").Raw == `"[1,2,3]"`)
+	assert(Get(` "[1,2,3]" `, "@this").Raw == `"[1,2,3]"`)
+	assert(Get(` "[1,2,3]" `, "@this.1").Raw == "")
+	assert(Get(`"[1,2,3]"`, "1").Raw == "")
+	assert(Get(` "[1,2,3]" `, "1").Raw == "")
+	assert(Get(`"[1,2,3]"`, "#").Raw == "")
+	assert(Get(`"[[[["`, "0").Raw == "")
+	assert(Get(` "[[[[" `, "0").Raw == "")
 }
 
 var example = `
@@ -2895,16 +2937,16 @@ var example = `
 func TestIssueSJSON101(t *testing.T) {
 	var r Result
 	r = Get(`[]`, "#")
-	assert(t, r.Raw == "0" && r.Index == 0 && len(r.Indexes) == 0)
+	assert(r.Raw == "0" && r.Index == 0 && len(r.Indexes) == 0)
 	r = Get(`[[]]`, "#.#")
-	assert(t, r.Raw == "[0]" && r.Index == 0 && len(r.Indexes) == 0)
+	assert(r.Raw == "[0]" && r.Index == 0 && len(r.Indexes) == 0)
 	r = Get(`[  [  {  "a":  "A"  }]  ]`, "#.#.a")
-	assert(t, r.Raw == `[["A"]]` && r.Index == 0 && len(r.Indexes) == 0)
+	assert(r.Raw == `[["A"]]` && r.Index == 0 && len(r.Indexes) == 0)
 	json := `{"a":[{"b":[{"c":1}]}]}`
 	r = Get(json, "a.#.b")
-	assert(t, r.Raw == `[[{"c":1}]]` && r.Index == 0 && len(r.Indexes) == 1 && r.Indexes[0] == 11)
+	assert(r.Raw == `[[{"c":1}]]` && r.Index == 0 && len(r.Indexes) == 1 && r.Indexes[0] == 11)
 	r = Get(json, "a.#.b.#.c")
-	assert(t, r.Raw == `[[1]]` && r.Index == 0 && len(r.Indexes) == 0)
+	assert(r.Raw == `[[1]]` && r.Index == 0 && len(r.Indexes) == 0)
 }
 
 func TestRawIter(t *testing.T) {
@@ -2915,11 +2957,11 @@ func TestRawIter(t *testing.T) {
 		"fav\nnumbers":    [91,   32,  15,   86]
 	}
 	`
-	assert(t, slices.Equal(
+	assert(slices.Equal(
 		slices.Collect(Parse(json).ValuesRaw()),
 		[]string{`"Tom"`, `37`, `[91,   32,  15,   86]`},
 	))
-	assert(t, slices.Equal(
+	assert(slices.Equal(
 		slices.Collect(Parse(json).KeysRaw()),
 		[]string{"name", "age", "fav\nnumbers"},
 	))
@@ -2931,8 +2973,8 @@ func nested(n int) string {
 }
 
 func TestDepthPretty(t *testing.T) {
-	assert(t, len(Get(nested(10000), "@pretty").Raw) != 0)
-	assert(t, len(Get(nested(10001), "@pretty").Raw) == 0)
+	assert(len(Get(nested(10000), "@pretty").Raw) != 0)
+	assert(len(Get(nested(10001), "@pretty").Raw) == 0)
 }
 
 func objLongKey(n int) string {
@@ -2944,10 +2986,10 @@ func TestMatchComplexity(t *testing.T) {
 		q := "*a*b*a*a*a*a*a*a*a*a*b*a"
 		doc := objLongKey(n)
 		start := time.Now()
-		assert(t, Get(doc, q).Exists() == false)
+		assert(Get(doc, q).Exists() == false)
 		elapsed := time.Since(start)
 		// println(n, dur.String(), elapsed.String())
-		assert(t, elapsed < dur)
+		assert(elapsed < dur)
 	}
 	testUnit(5, time.Second/1000)
 	testUnit(50, time.Second/1000)
@@ -2959,12 +3001,12 @@ func TestMatchComplexity(t *testing.T) {
 }
 
 func TestIssue424(t *testing.T) {
-	assert(t, Get(`[{"id":0},{"id":"hello"}]`, `#(id=="hello")`).Get("id").String() == "hello")
-	assert(t, Get(`[{"id":0},{"id":"hello"}]`, `#(id=="hello")#`).Get("#").Int() == 1)
-	assert(t, Get(`[{"id":0},{"id":"hello"}]`, `#(id=="hello")#`).Get("0.id").String() == "hello")
+	assert(Get(`[{"id":0},{"id":"hello"}]`, `#(id=="hello")`).Get("id").String() == "hello")
+	assert(Get(`[{"id":0},{"id":"hello"}]`, `#(id=="hello")#`).Get("#").Int() == 1)
+	assert(Get(`[{"id":0},{"id":"hello"}]`, `#(id=="hello")#`).Get("0.id").String() == "hello")
 }
 
 func TestIssue423(t *testing.T) {
-	assert(t, Get(`{}`, `!"hello)world"`).Raw == `"hello)world"`)
-	assert(t, Get(`{}`, `!123|@tostr`).Raw == `"123"`)
+	assert(Get(`{}`, `!"hello)world"`).Raw == `"hello)world"`)
+	assert(Get(`{}`, `!123|@tostr`).Raw == `"123"`)
 }
