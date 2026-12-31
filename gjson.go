@@ -2487,11 +2487,13 @@ func GetManyBytes(json []byte, path ...string) []Result {
 	return res
 }
 
-func validpayload(data []byte, i int) (outi int, ok bool) {
+const maxDepth = 10_000
+
+func validpayload(data []byte, i, d int) (outi int, ok bool) {
 	for ; i < len(data); i++ {
 		switch data[i] {
 		default:
-			i, ok = validany(data, i)
+			i, ok = validany(data, i, d)
 			if !ok {
 				return i, false
 			}
@@ -2510,7 +2512,7 @@ func validpayload(data []byte, i int) (outi int, ok bool) {
 	}
 	return i, false
 }
-func validany(data []byte, i int) (outi int, ok bool) {
+func validany(data []byte, i, d int) (outi int, ok bool) {
 	for ; i < len(data); i++ {
 		switch data[i] {
 		default:
@@ -2518,9 +2520,9 @@ func validany(data []byte, i int) (outi int, ok bool) {
 		case ' ', '\t', '\n', '\r':
 			continue
 		case '{':
-			return validobject(data, i+1)
+			return validobject(data, i+1, d)
 		case '[':
-			return validarray(data, i+1)
+			return validarray(data, i+1, d)
 		case '"':
 			return validstring(data, i+1)
 		case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
@@ -2535,7 +2537,10 @@ func validany(data []byte, i int) (outi int, ok bool) {
 	}
 	return i, false
 }
-func validobject(data []byte, i int) (outi int, ok bool) {
+func validobject(data []byte, i, d int) (outi int, ok bool) {
+	if d > maxDepth {
+		return i, false
+	}
 	for ; i < len(data); i++ {
 		switch data[i] {
 		default:
@@ -2552,7 +2557,7 @@ func validobject(data []byte, i int) (outi int, ok bool) {
 			if i, ok = validcolon(data, i); !ok {
 				return i, false
 			}
-			if i, ok = validany(data, i); !ok {
+			if i, ok = validany(data, i, d+1); !ok {
 				return i, false
 			}
 			if i, ok = validcomma(data, i, '}'); !ok {
@@ -2605,12 +2610,15 @@ func validcomma(data []byte, i int, end byte) (outi int, ok bool) {
 	}
 	return i, false
 }
-func validarray(data []byte, i int) (outi int, ok bool) {
+func validarray(data []byte, i, d int) (outi int, ok bool) {
+	if d > maxDepth {
+		return i, false
+	}
 	for ; i < len(data); i++ {
 		switch data[i] {
 		default:
 			for ; i < len(data); i++ {
-				if i, ok = validany(data, i); !ok {
+				if i, ok = validany(data, i, d+1); !ok {
 					return i, false
 				}
 				if i, ok = validcomma(data, i, ']'); !ok {
@@ -2765,7 +2773,7 @@ func validnull(data []byte, i int) (outi int, ok bool) {
 //	}
 //	value := gjson.Get(json, "name.last")
 func Valid(json string) bool {
-	_, ok := validpayload(stringBytes(json), 0)
+	_, ok := validpayload(stringBytes(json), 0, 0)
 	return ok
 }
 
@@ -2778,7 +2786,7 @@ func Valid(json string) bool {
 //
 // If working with bytes, this method preferred over ValidBytes(string(data))
 func ValidBytes(json []byte) bool {
-	_, ok := validpayload(json, 0)
+	_, ok := validpayload(json, 0, 0)
 	return ok
 }
 

@@ -1059,7 +1059,7 @@ var complicatedJSON = `
 
 func testvalid(t *testing.T, json string, expect bool) {
 	t.Helper()
-	_, ok := validpayload([]byte(json), 0)
+	_, ok := validpayload([]byte(json), 0, 0)
 	if ok != expect {
 		t.Fatal("mismatch")
 	}
@@ -1156,14 +1156,14 @@ func TestValidRandom(t *testing.T) {
 	for time.Since(start) < time.Second*3 {
 		n := rand.Int() % len(b)
 		_, _ = crand.Read(b[:n])
-		validpayload(b[:n], 0)
+		validpayload(b[:n], 0, 0)
 	}
 
 	start = time.Now()
 	for time.Since(start) < time.Second*3 {
 		n := rand.Int() % len(b)
 		makeRandomJSONChars(b[:n])
-		validpayload(b[:n], 0)
+		validpayload(b[:n], 0, 0)
 	}
 }
 
@@ -3009,4 +3009,9 @@ func TestIssue424(t *testing.T) {
 func TestIssue423(t *testing.T) {
 	assert(Get(`{}`, `!"hello)world"`).Raw == `"hello)world"`)
 	assert(Get(`{}`, `!123|@tostr`).Raw == `"123"`)
+}
+
+func TestIssue426(t *testing.T) {
+	assert(Valid(strings.Repeat("[", 1_000_000)) == false)
+	assert(Valid(strings.Repeat(`{"a":`, 1_000_000)) == false)
 }
