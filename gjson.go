@@ -3850,7 +3850,3 @@ func (t Result) ValuesRaw() iter.Seq[string] {
 		})
 	}
 }
-
-type rdata interface {
-	~string | ~[]byte
-}
