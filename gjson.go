@@ -2489,7 +2489,7 @@ func GetManyBytes(json []byte, path ...string) []Result {
 
 const maxDepth = 10_000
 
-func validpayload(data []byte, i, d int) (outi int, ok bool) {
+func validpayload[T jsondata](data T, i, d int) (outi int, ok bool) {
 	for ; i < len(data); i++ {
 		switch data[i] {
 		default:
@@ -2512,7 +2512,7 @@ func validpayload(data []byte, i, d int) (outi int, ok bool) {
 	}
 	return i, false
 }
-func validany(data []byte, i, d int) (outi int, ok bool) {
+func validany[T jsondata](data T, i, d int) (outi int, ok bool) {
 	for ; i < len(data); i++ {
 		switch data[i] {
 		default:
@@ -2537,7 +2537,7 @@ func validany(data []byte, i, d int) (outi int, ok bool) {
 	}
 	return i, false
 }
-func validobject(data []byte, i, d int) (outi int, ok bool) {
+func validobject[T jsondata](data T, i, d int) (outi int, ok bool) {
 	if d > maxDepth {
 		return i, false
 	}
@@ -2582,7 +2582,7 @@ func validobject(data []byte, i, d int) (outi int, ok bool) {
 	}
 	return i, false
 }
-func validcolon(data []byte, i int) (outi int, ok bool) {
+func validcolon[T jsondata](data T, i int) (outi int, ok bool) {
 	for ; i < len(data); i++ {
 		switch data[i] {
 		default:
@@ -2595,7 +2595,7 @@ func validcolon(data []byte, i int) (outi int, ok bool) {
 	}
 	return i, false
 }
-func validcomma(data []byte, i int, end byte) (outi int, ok bool) {
+func validcomma[T jsondata](data T, i int, end byte) (outi int, ok bool) {
 	for ; i < len(data); i++ {
 		switch data[i] {
 		default:
@@ -2610,7 +2610,7 @@ func validcomma(data []byte, i int, end byte) (outi int, ok bool) {
 	}
 	return i, false
 }
-func validarray(data []byte, i, d int) (outi int, ok bool) {
+func validarray[T jsondata](data T, i, d int) (outi int, ok bool) {
 	if d > maxDepth {
 		return i, false
 	}
@@ -2642,7 +2642,7 @@ func ishex(c byte) bool {
 		(c >= 'A' && c <= 'F')
 }
 
-func validstring(data []byte, i int) (outi int, ok bool) {
+func validstring[T jsondata](data T, i int) (outi int, ok bool) {
 	for ; i < len(data); i++ {
 		if data[i] < ' ' {
 			return i, false
@@ -2669,7 +2669,7 @@ func validstring(data []byte, i int) (outi int, ok bool) {
 	}
 	return i, false
 }
-func validnumber(data []byte, i int) (outi int, ok bool) {
+func validnumber[T jsondata](data T, i int) (outi int, ok bool) {
 	i--
 	// sign
 	if data[i] == '-' {
@@ -2744,26 +2744,30 @@ func validnumber(data []byte, i int) (outi int, ok bool) {
 	return i, true
 }
 
-func validtrue(data []byte, i int) (outi int, ok bool) {
+func validtrue[T jsondata](data T, i int) (outi int, ok bool) {
 	if i+3 <= len(data) && data[i] == 'r' && data[i+1] == 'u' &&
 		data[i+2] == 'e' {
 		return i + 3, true
 	}
 	return i, false
 }
-func validfalse(data []byte, i int) (outi int, ok bool) {
+func validfalse[T jsondata](data T, i int) (outi int, ok bool) {
 	if i+4 <= len(data) && data[i] == 'a' && data[i+1] == 'l' &&
 		data[i+2] == 's' && data[i+3] == 'e' {
 		return i + 4, true
 	}
 	return i, false
 }
-func validnull(data []byte, i int) (outi int, ok bool) {
+func validnull[T jsondata](data T, i int) (outi int, ok bool) {
 	if i+3 <= len(data) && data[i] == 'u' && data[i+1] == 'l' &&
 		data[i+2] == 'l' {
 		return i + 3, true
 	}
 	return i, false
+}
+
+type jsondata interface {
+	~string | ~[]byte
 }
 
 // Valid returns true if the input is valid json.
@@ -2772,19 +2776,13 @@ func validnull(data []byte, i int) (outi int, ok bool) {
 //		return errors.New("invalid json")
 //	}
 //	value := gjson.Get(json, "name.last")
-func Valid(json string) bool {
-	_, ok := validpayload(stringBytes(json), 0, 0)
+func Valid[T jsondata](json T) bool {
+	_, ok := validpayload(json, 0, 0)
 	return ok
 }
 
 // ValidBytes returns true if the input is valid json.
-//
-//	if !gjson.Valid(json) {
-//		return errors.New("invalid json")
-//	}
-//	value := gjson.Get(json, "name.last")
-//
-// If working with bytes, this method preferred over ValidBytes(string(data))
+// Deprecated: use Valid for bytes and strings
 func ValidBytes(json []byte) bool {
 	_, ok := validpayload(json, 0, 0)
 	return ok
@@ -3851,4 +3849,8 @@ func (t Result) ValuesRaw() iter.Seq[string] {
 			return yield(value)
 		})
 	}
+}
+
+type rdata interface {
+	~string | ~[]byte
 }
